@@ -175,6 +175,9 @@ def summarize(results: list[dict], lint: dict | None = None) -> dict:
     s["sandboxes"] = sorted({r["sandbox"] for r in results})
     s["models"] = sorted({r["model"] for r in results})
     s["experiment_hashes"] = sorted({r["experiment_hash"] for r in results})
+    s["git_commits"] = sorted({r["git_commit"] for r in results if r.get("git_commit")})
+    s["git_dirty_any"] = any(r.get("git_dirty") for r in results)
+    s["tasks_without_commit"] = sum(1 for r in results if not r.get("git_commit"))
     k1, k2 = s["K1_task_completion"]["rate"], s["K2_self_debug"]["rate"]
     s["targets"] = {
         "K1>=0.80": None if k1 is None else k1 >= TARGETS["K1"],
@@ -208,8 +211,13 @@ def to_markdown(run_id: str, s: dict, manifest: dict | None) -> str:
              f"- sandbox: {', '.join(s['sandboxes'])}" + ("  **(MIXED - results not comparable)**"
                                                           if len(s["sandboxes"]) > 1 else ""),
              f"- model: {', '.join(s['models'])}; experiment: {', '.join(s['experiment_hashes'])}",
-             f"- git: {(m.get('git') or {}).get('commit', 'n/a')}"
+             f"- git at run start: {(m.get('git') or {}).get('commit', 'n/a')}"
              + (" (dirty)" if (m.get("git") or {}).get("dirty") else ""),
+             f"- git per task result: {', '.join(c[:12] for c in s['git_commits']) or 'not recorded'}"
+             + ("  **(MULTIPLE COMMITS)**" if len(s["git_commits"]) > 1 else "")
+             + ("  **(uncommitted changes)**" if s["git_dirty_any"] else "")
+             + (f"; {s['tasks_without_commit']} task(s) without commit info" if s["tasks_without_commit"] else ""),
+             f"- EDA_* at run start: {m.get('env', 'not recorded')}",
              f"- results: {s['n_results']} tasks, {s['n_scored']} scored, infra errors (excluded): "
              f"{', '.join(s['infra_error_tasks']) or 'none'}", "",
              "| Metric | Value | Target |", "|---|---|---|",

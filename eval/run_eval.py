@@ -95,7 +95,16 @@ def git_info() -> dict | None:
         return None
 
 
-def prepare_manifest(run_dir: Path, cfg, task_ids: list[str], force: bool = False) -> dict:
+def eda_env() -> dict:
+    """All EDA_* environment variables of this session (how the config was set)."""
+    return {k: v for k, v in sorted(os.environ.items()) if k.startswith("EDA_")}
+
+
+def prepare_manifest(run_dir: Path, cfg, task_ids: list[str], force: bool = False,
+                     session: dict | None = None) -> dict:
+    """Create or check runs/<id>/manifest.json. Every session (start and each
+    resume) is recorded with its git commit, dirty flag and EDA_* variables."""
+    session = session or {"at": _now(), "git": git_info(), "env": eda_env()}
     gt_path = Path(cfg.datasets_dir) / "ground_truth.json"
     current = {
         "experiment_hash": cfg.experiment_hash(),
@@ -114,12 +123,13 @@ def prepare_manifest(run_dir: Path, cfg, task_ids: list[str], force: bool = Fals
             raise RunConfigMismatch(f"run {run_dir.name} was started with a different setup ({', '.join(diffs)}); "
                                     f"changed settings: {changed}. Use a new --run-id (or --force-config).")
         man["tasks"] = sorted(set(man.get("tasks", [])) | set(task_ids))
-        man.setdefault("resumed_at", []).append(_now())
+        man.setdefault("sessions", []).append(session)
         if diffs:
             man.setdefault("forced_mismatch", []).append({"at": _now(), "fields": diffs, "now": current})
     else:
-        man = {"run_id": run_dir.name, "created": _now(), **current, "tasks": sorted(task_ids),
-               "git": git_info(), "python": sys.version.split()[0], "platform": platform.platform()}
+        man = {"run_id": run_dir.name, "created": session["at"], **current, "tasks": sorted(task_ids),
+               "git": session["git"], "env": session["env"], "sessions": [session],
+               "python": sys.version.split()[0], "platform": platform.platform()}
     atomic_write_json(path, man)
     return man
 
@@ -152,7 +162,7 @@ def error_codes(res, source: str) -> dict:
     return codes
 
 
-def evaluate_task(cfg, llm, task: dict, run_dir: Path, gt: dict) -> dict:
+def evaluate_task(cfg, llm, task: dict, run_dir: Path, gt: dict, git: dict | None = None) -> dict:
     t0 = time.perf_counter()
     res, log_path, out_dir = run_spec(cfg, llm, spec_from_task(task), run_dir)
     infra = res.status == "llm_error"
@@ -175,6 +185,7 @@ def evaluate_task(cfg, llm, task: dict, run_dir: Path, gt: dict) -> dict:
         "agent_duration_s": res.duration_s, "agent_error": res.error,
         "sandbox": res.sandbox, "model": cfg.model,
         "experiment_hash": cfg.experiment_hash(), "config_hash": cfg.config_hash(),
+        "git_commit": (git or {}).get("commit"), "git_dirty": (git or {}).get("dirty"),
         "log": str(log_path.relative_to(run_dir)), "outputs": str(out_dir.relative_to(run_dir)),
         "finished_at": _now(),
     }
@@ -194,11 +205,18 @@ def run_eval(cfg, tasks: list[dict], run_id: str, llm=None, force_config: bool =
              sleep=time.sleep, log=print) -> dict:
     run_dir = Path(cfg.runs_dir) / run_id
     results_dir = run_dir / "results"
+    session = {"at": _now(), "git": git_info(), "env": eda_env()}
     try:
-        prepare_manifest(run_dir, cfg, [t["id"] for t in tasks], force=force_config)
+        man = prepare_manifest(run_dir, cfg, [t["id"] for t in tasks], force=force_config, session=session)
     except RunConfigMismatch as e:
         log(f"REFUSED: {e}")
         return {"exit_code": 6, "stopped": "config_mismatch"}
+    git = session["git"] or {}
+    if git.get("dirty"):
+        log("WARNING: uncommitted changes in the working tree; results cannot be tied to one commit")
+    if (man.get("git") or {}).get("commit") != git.get("commit"):
+        log(f"WARNING: this run was started on commit {(man.get('git') or {}).get('commit')} "
+            f"but now runs on {git.get('commit')}; summary.md will show both")
     gt = json.loads((Path(cfg.datasets_dir) / "ground_truth.json").read_text(encoding="utf-8"))
     llm = llm or OllamaClient(cfg)
     health = llm.health(warmup=True)
@@ -218,7 +236,7 @@ def run_eval(cfg, tasks: list[dict], run_id: str, llm=None, force_config: bool =
         log(f"[{i}/{len(todo)}] {task['id']} ...")
         for attempt in (1, 2):
             try:
-                result = evaluate_task(cfg, llm, task, run_dir, gt)
+                result = evaluate_task(cfg, llm, task, run_dir, gt, git=session["git"])
             except SandboxError as e:
                 log(f"SANDBOX PROBLEM: {e}")
                 return {"exit_code": 5, "stopped": "sandbox_error", "ran": n_run, "error": str(e)}

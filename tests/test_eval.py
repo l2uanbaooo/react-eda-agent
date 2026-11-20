@@ -86,12 +86,19 @@ def result(tmp_path, tid, run_id="r1"):
 # --------------------------------------------------------------------------
 # Runner
 # --------------------------------------------------------------------------
-def test_run_writes_results_and_manifest(tmp_path):
+def test_run_writes_results_and_manifest(tmp_path, monkeypatch):
+    monkeypatch.setenv("EDA_SEED", "43")          # recorded as set by the user's session
+    monkeypatch.setenv("EDA_PROFILING", "1")
     out, llm, logs = run(tmp_path, ["G4_01", "G2_01", "G1_02", "G3_01"])
     assert out["exit_code"] == 0 and out["ran"] == 4
     man = json.loads((tmp_path / "r1" / "manifest.json").read_text(encoding="utf-8"))
     assert man["sandbox"] == "subprocess" and man["model"] == "qwen2.5-coder:14b"
     assert man["tasks"] == ["G1_02", "G2_01", "G3_01", "G4_01"] and len(man["experiment_hash"]) == 12
+    assert man["env"]["EDA_SEED"] == "43" and man["env"]["EDA_PROFILING"] == "1"
+    assert len(man["git"]["commit"]) == 40 and isinstance(man["git"]["dirty"], bool)
+    assert len(man["sessions"]) == 1 and man["sessions"][0]["git"] == man["git"]
+    for tid in ("G4_01", "G1_02"):
+        assert result(tmp_path, tid)["git_commit"] == man["git"]["commit"]
 
     g4 = result(tmp_path, "G4_01")
     assert g4["passed"] and g4["answer_source"] == "answer" and g4["error_codes"] == {}
@@ -114,7 +121,19 @@ def test_resume_skips_finished_tasks(tmp_path):
     run(tmp_path, ["G4_01"])
     out, llm, logs = run(tmp_path, ["G4_01", "G1_02"], scripts={"G1_02": SCRIPTS["G1_02"]})
     assert out["ran"] == 1 and set(llm.calls) == {"G1_02"}   # G4_01 not asked again
-    assert "1 already done" in logs[0]
+    assert any("1 already done" in line for line in logs)
+    man = json.loads((tmp_path / "r1" / "manifest.json").read_text(encoding="utf-8"))
+    assert len(man["sessions"]) == 2                          # every resume is recorded
+
+
+def test_summary_reports_commits():
+    import score as S2
+    a = {**fake("G1_01", "G1", True), "git_commit": "a" * 40, "git_dirty": False}
+    b = {**fake("G1_02", "G1", True), "git_commit": "b" * 40, "git_dirty": True}
+    s = S2.summarize([a, b])
+    assert s["git_commits"] == ["a" * 40, "b" * 40] and s["git_dirty_any"]
+    md = S2.to_markdown("x", s, {"git": {"commit": "a" * 40}, "env": {"EDA_SEED": "42"}})
+    assert "MULTIPLE COMMITS" in md and "uncommitted changes" in md and "EDA_SEED" in md
 
 
 def test_interrupted_run_resumes(tmp_path):

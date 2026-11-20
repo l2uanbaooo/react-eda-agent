@@ -1,0 +1,170 @@
+"""Compare configurations over repeated runs (GD6 ablation and fixes).
+
+Each run folder = one configuration x one seed. Runs are grouped by their
+experiment settings WITHOUT the seed, so "same config, seeds 42/43/44" form one
+group and the spread across seeds is the run-to-run variation.
+
+Usage:
+    .venv\\Scripts\\python.exe eval\\compare.py abl-base-s42 abl-base-s43 abl-base-s44 ^
+        abl-prof-s42 abl-prof-s43 abl-prof-s44 abl-full-s42 abl-full-s43 abl-full-s44 --out ablation
+
+Writes runs/_compare/<out>/compare.md and compare.json. The FIRST group given is
+the reference for the paired per-task comparison. Numbers come only from the
+result files (score.summarize); nothing is extrapolated.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import statistics
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+for _p in (ROOT, ROOT / "eval"):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+
+import score as S  # noqa: E402
+from config import load_config  # noqa: E402
+
+GROUP_IGNORE = {"seed"}
+
+
+def _load_run(runs_dir: Path, run_id: str) -> dict:
+    run_dir = runs_dir / run_id
+    man_path = run_dir / "manifest.json"
+    if not man_path.exists():
+        raise FileNotFoundError(f"{run_id}: no manifest.json (not an eval run?)")
+    manifest = json.loads(man_path.read_text(encoding="utf-8"))
+    results = S.load_results(run_dir)
+    if not results:
+        raise FileNotFoundError(f"{run_id}: no results")
+    return {"run_id": run_id, "manifest": manifest, "results": results, "summary": S.summarize(results)}
+
+
+def _group_key(manifest: dict) -> str:
+    exp = {k: v for k, v in manifest["experiment"].items() if k not in GROUP_IGNORE}
+    return json.dumps(exp, sort_keys=True)
+
+
+def _sd(xs: list[float]) -> float | None:
+    return round(statistics.stdev(xs), 4) if len(xs) >= 2 else None
+
+
+def _label(exp: dict, ref: dict) -> str:
+    diff = {k: v for k, v in exp.items() if k not in GROUP_IGNORE and ref.get(k) != v}
+    return "reference" if not diff else ", ".join(f"{k}={v}" for k, v in sorted(diff.items()))
+
+
+def compare(runs: list[dict]) -> dict:
+    groups: dict[str, list[dict]] = {}
+    for r in runs:
+        groups.setdefault(_group_key(r["manifest"]), []).append(r)
+    ordered = list(groups.values())
+    ref_exp = ordered[0][0]["manifest"]["experiment"]
+    all_tasks = sorted({res["task_id"] for r in runs for res in r["results"]})
+    out_groups = []
+    for members in ordered:
+        k1 = [m["summary"]["K1_task_completion"]["rate"] for m in members]
+        strict = [m["summary"]["K1_strict_answer_variable_only"]["rate"] for m in members]
+        inc_k = sum(m["summary"]["K2_self_debug"]["k"] for m in members)
+        inc_n = sum(m["summary"]["K2_self_debug"]["n"] for m in members)
+        pass_count = {t: 0 for t in all_tasks}
+        seen = {t: 0 for t in all_tasks}
+        for m in members:
+            for res in m["results"]:
+                if res["infra_error"]:
+                    continue
+                seen[res["task_id"]] += 1
+                pass_count[res["task_id"]] += int(res["passed"])
+        exp = members[0]["manifest"]["experiment"]
+        # run-to-run instability: tasks that neither always pass nor always fail across seeds
+        unstable = sorted(t for t in all_tasks if seen[t] >= 2 and 0 < pass_count[t] < seen[t])
+        out_groups.append({
+            "label": _label(exp, ref_exp),
+            "runs": [m["run_id"] for m in members],
+            "seeds": [m["manifest"]["experiment"].get("seed") for m in members],
+            "sandboxes": sorted({sb for m in members for sb in m["summary"]["sandboxes"]}),
+            "git_commits": sorted({c for m in members for c in m["summary"].get("git_commits", [])}
+                                  | {(m["manifest"].get("git") or {}).get("commit") for m in members} - {None}),
+            "unstable_tasks": unstable,
+            "always_pass": sum(1 for t in all_tasks if seen[t] and pass_count[t] == seen[t]),
+            "always_fail": sum(1 for t in all_tasks if seen[t] and pass_count[t] == 0),
+            "n_scored": [m["summary"]["n_scored"] for m in members],
+            "K1_mean": round(statistics.mean(k1), 4), "K1_sd": _sd(k1), "K1_min": min(k1), "K1_max": max(k1),
+            "K1_strict_mean": round(statistics.mean(strict), 4),
+            "K2_pooled": S.rate(inc_k, inc_n),
+            "failed_exec_per_task_mean": round(statistics.mean(
+                m["summary"]["E2_retries"]["failed_executions_per_task_mean"] for m in members), 3),
+            "repeated_code_mean": round(statistics.mean(
+                m["summary"]["E2_retries"]["repeated_code_total"] for m in members), 2),
+            "pass_count": pass_count, "seen": seen,
+            "experiment": exp,
+        })
+    ref = out_groups[0]
+    for g in out_groups[1:]:
+        delta = {t: g["pass_count"][t] - ref["pass_count"][t] for t in all_tasks}
+        g["paired_vs_reference"] = {
+            "tasks_better": sorted(t for t, d in delta.items() if d > 0),
+            "tasks_worse": sorted(t for t, d in delta.items() if d < 0),
+            "net_pass_change": sum(delta.values()),
+            "delta": {t: d for t, d in delta.items() if d},
+        }
+    return {"groups": out_groups, "tasks": all_tasks}
+
+
+def to_markdown(name: str, c: dict) -> str:
+    lines = [f"# Comparison: {name}", "",
+             "Each group = one configuration; runs inside a group differ only by seed.",
+             "K1 sd = sample standard deviation across seeds (n=1 run: no sd).", "",
+             "| Group | Runs (seeds) | Sandbox | K1 mean ± sd [min-max] | K1-strict mean | K2 pooled | "
+             "Failed exec/task | Repeated code/run |", "|---|---|---|---|---|---|---|---|"]
+    for g in c["groups"]:
+        sd = f" ± {g['K1_sd']:.1%}" if g["K1_sd"] is not None else ""
+        k2 = g["K2_pooled"]
+        k2s = "n/a" if k2["rate"] is None else f"{k2['rate']:.1%} ({k2['k']}/{k2['n']})" + (
+            " small" if k2["small_sample"] else "")
+        lines.append(f"| {g['label']} | {len(g['runs'])} ({', '.join(map(str, g['seeds']))}) | "
+                     f"{', '.join(g['sandboxes'])} | {g['K1_mean']:.1%}{sd} [{g['K1_min']:.1%}-{g['K1_max']:.1%}] | "
+                     f"{g['K1_strict_mean']:.1%} | {k2s} | {g['failed_exec_per_task_mean']} | "
+                     f"{g['repeated_code_mean']} |")
+    lines += ["", "## Run-to-run stability inside each group (same config, different seeds)", "",
+              "| Group | Always PASS | Always FAIL | Changed PASS/FAIL between seeds | Commits |",
+              "|---|---|---|---|---|"]
+    for g in c["groups"]:
+        commits = ", ".join(x[:7] for x in g["git_commits"]) or "n/a"
+        multi = " **MULTIPLE**" if len(g["git_commits"]) > 1 else ""
+        lines.append(f"| {g['label']} | {g['always_pass']} | {g['always_fail']} | "
+                     f"{len(g['unstable_tasks'])}: {', '.join(g['unstable_tasks']) or '-'} | {commits}{multi} |")
+    lines += ["", "## Paired per-task change vs the first group (sum of passes over seeds)", ""]
+    for g in c["groups"][1:]:
+        p = g["paired_vs_reference"]
+        lines.append(f"- **{g['label']}**: net {p['net_pass_change']:+d}; better {p['tasks_better'] or '-'}; "
+                     f"worse {p['tasks_worse'] or '-'}")
+    lines += ["", "## Passes per task (passes / scored runs)", "",
+              "| Task | " + " | ".join(g["label"] for g in c["groups"]) + " |",
+              "|---|" + "---|" * len(c["groups"])]
+    for t in c["tasks"]:
+        lines.append(f"| {t} | " + " | ".join(f"{g['pass_count'][t]}/{g['seen'][t]}" for g in c["groups"]) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Compare configurations over repeated runs")
+    ap.add_argument("runs", nargs="+", help="run ids under runs/ (first group = reference)")
+    ap.add_argument("--out", required=True, help="name of the comparison folder under runs/_compare/")
+    args = ap.parse_args(argv)
+    runs_dir = Path(load_config().runs_dir)
+    c = compare([_load_run(runs_dir, r) for r in args.runs])
+    out = runs_dir / "_compare" / args.out
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "compare.json").write_text(json.dumps(c, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    md = to_markdown(args.out, c)
+    (out / "compare.md").write_text(md, encoding="utf-8", newline="\n")
+    print(md)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
