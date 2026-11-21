@@ -88,6 +88,8 @@ class Config:
     # error_hint_v2 (designed after the first demo run, california_housing: corr() on a text column);
     # default OFF = hints of all evaluated runs; app.py turns it on. eval/open_hint_registration.md
     error_hint_v2: bool = False
+    # report_writer_v2: phase-2 template with the harness-made CODE ACTIONS list (needs open_guard_lite); app only
+    report_writer_v2: bool = False
     # open_guard (designed AFTER seeing open-full-s42; eval/open_guard_registration.md)
     open_guard: bool = False
     # open_guard_lite (after open-guard-s42): items (2)-(4) of open_guard WITHOUT the FINAL block

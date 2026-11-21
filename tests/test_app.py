@@ -105,3 +105,10 @@ def test_streamlit_page_renders():
     assert APP.DEMO_WARNING == ("Báo cáo do model 14B viết; khoảng 16% khẳng định có thể sai, "
                                 "hãy kiểm tra số liệu trước khi dùng.")
     assert any(w.value == APP.DEMO_WARNING for w in at.warning)
+
+
+def test_demo_enables_all_post_hoc_flags_and_checks_pandas():
+    assert APP.DEMO_OVERRIDES == {"open_guard_lite": True, "open_guard": False, "error_hint_v2": True,
+                                  "report_writer_v2": True}
+    import pandas as pd
+    assert pd.__version__ == APP.PINNED_PANDAS

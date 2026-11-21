@@ -241,3 +241,39 @@ def test_open_guard_lite_unfinished_analysis_gets_no_report(tmp_path):
     res = OM.run_open(cfg, llm, "real/titanic.csv", run_dir)
     assert res["phase1"]["status"] == "retry_exhausted"
     assert res["phase2"]["status"] == "incomplete" and res["phase2"]["llm_calls"] == 0 and len(llm.calls) == 4
+
+
+# --------------------------------------------------------------------------
+# report_writer_v2: code-action ledger, writer rules, grounding of 20.640 / 2.069e+05
+# --------------------------------------------------------------------------
+def test_code_actions_lists_only_what_the_code_did():
+    steps = [{"step": 1, "code": "df = load_data(p)\nprint(df.shape)", "stdout": ""},
+             {"step": 2, "code": "answer = {'key_findings': ['filled with median']}\ndf.fillna(0)", "stdout": ""},
+             {"step": 3, "code": "print(df.describe())\nprint(df.groupby('a').mean())", "stdout": ""}]
+    text = OM.code_actions(steps, 0)
+    assert "Cleaning operations executed: none" in text and "NO data cleaning was applied" in text
+    assert "describe (step 3)" in text and "groupby (step 3)" in text and "Charts saved: 0" in text
+    assert "Correlations were NOT computed" in text
+    steps.append({"step": 4, "code": "df['x'] = df['x'].fillna(1)\nprint(df.corr())", "stdout": ""})
+    text = OM.code_actions(steps, 2)
+    assert "fillna (step 4)" in text and "NO data cleaning" not in text and "Correlations were NOT" not in text
+
+
+def test_writer_v2_prompt_and_flag(tmp_path):
+    cfg = _cfg(tmp_path).replace(open_guard_lite=True, report_writer_v2=True)
+    assert load_config(env={}).report_writer_v2 is False
+    steps = [{"step": 1, "code": "print(df.shape)", "stdout": "(20640, 10)"}]
+    msgs, info = OM.build_writer_messages(cfg, "a.csv", "PROFILE", steps, None, False, [])
+    user = msgs[1]["content"]
+    assert info["writer_v2"] is True and "CODE ACTIONS (found by the harness" in user
+    assert "NO data cleaning was applied by code" in user and "kinh độ" in user and "WITHOUT thousands separators" in user
+    assert "YOUR SUMMARY" not in user and all("{" + s + "}" not in user for s in P.REPORT_SLOTS)
+    off = OM.build_writer_messages(_cfg(tmp_path).replace(open_guard_lite=True), "a.csv", "P", steps, None, False, [])
+    assert "CODE ACTIONS" not in off[0][1]["content"] and off[1]["writer_v2"] is False
+
+
+def test_grounding_understands_thousand_dots_and_scientific_notation():
+    src = "n 20640 rows; max 39320; mean 2.069e+05; max 3.568e+04"
+    g = OM.grounding("## 1. x\nCó 20.640 dòng, giá trị lớn nhất 39.320, trung bình 206.900, tối đa 35.680, sai 77.123.", src)
+    assert g["ungrounded_tokens"] == ["77.123"]
+    assert OM.grounding("## 1. x\nGiá 2.069e+05", src)["ungrounded"] == 0

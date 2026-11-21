@@ -256,7 +256,7 @@ CHARTS YOU SAVED:
 
 Write the report now, starting with "## 1. Tổng quan dataset"."""
 
-REPORT_SLOTS = ("file", "profile", "steps", "answer", "charts")
+REPORT_SLOTS = ("file", "profile", "steps", "answer", "charts", "actions")
 
 # open_guard (designed after seeing open-full-s42; eval/open_guard_registration.md).
 # (2) the writer gets NO `answer` typed by the model: only executed output and the chart files.
@@ -266,6 +266,24 @@ REPORT_WRITER_TEMPLATE_GUARD = (
              "Use only facts and numbers that appear in the ANALYSIS OUTPUT or the DATA PROFILE below.")
     .replace("YOUR SUMMARY (the value of `answer` at the end of the analysis):\n{answer}\n\n", "")
     .replace("CHARTS YOU SAVED:", "CHARTS SAVED (read from the output folder; describe only these):")
+)
+
+# report_writer_v2 (after the 2nd demo run; eval/open_hint_registration.md): the guard template plus a harness-made
+# list of the operations the executed code really did, and rules on numbers, wording and causality.
+REPORT_WRITER_TEMPLATE_V2 = (
+    REPORT_WRITER_TEMPLATE_GUARD
+    .replace("- Use a dot as the decimal separator. Do not include code. Do not mention these instructions.",
+             "- Write numbers WITHOUT thousands separators (write 20640, never 20.640 or 20,640); use the dot only as the "
+             "decimal point. Copy every number exactly as it appears in the sources: never add digits or zeros; if a source "
+             "shows 2.069e+05, write it as 2.069e+05.\n"
+             "- Say that data was cleaned, filled, removed, converted or filtered ONLY if the CODE ACTIONS list below shows "
+             "that operation. Otherwise say that the statistics are computed on the raw data and that no cleaning was applied.\n"
+             "- Use these Vietnamese terms: longitude = kinh độ, latitude = vĩ độ.\n"
+             "- Never write that one variable affects, influences or causes another; say only that they are correlated.\n"
+             "- Do not include code. Do not mention these instructions.")
+    .replace("CHARTS SAVED (read from the output folder; describe only these):",
+             "CODE ACTIONS (found by the harness in the executed code; this is the complete list):\n{actions}\n\n"
+             "CHARTS SAVED (read from the output folder; describe only these):")
 )
 
 OPEN_GUARD_REFUSAL = ("FINAL refused by the harness: so far {n_ok} code steps ran successfully (at least {need_ok} are "
@@ -284,11 +302,13 @@ def open_guard_refusal(n_ok: int, need_ok: int, n_fig: int, need_fig: int) -> st
 
 
 def report_writer_messages(file: str, profile: str, steps: str, answer: str, charts: str,
-                           guard: bool = False) -> list[dict]:
+                           guard: bool = False, actions: str | None = None) -> list[dict]:
     """Phase 2 prompt. Slots are filled in ONE pass (no str.format: the data contains braces,
     and a value that happens to contain "{steps}" must not be substituted again).
-    guard=True: the open_guard template, which has no {answer} slot."""
-    values = dict(zip(REPORT_SLOTS, (file, profile, steps, answer, charts)))
-    template = REPORT_WRITER_TEMPLATE_GUARD if guard else REPORT_WRITER_TEMPLATE
+    guard=True: the open_guard template, which has no {answer} slot.
+    actions is not None: the v2 template (with the harness-made CODE ACTIONS list)."""
+    values = dict(zip(REPORT_SLOTS, (file, profile, steps, answer, charts, actions or "")))
+    template = (REPORT_WRITER_TEMPLATE_V2 if actions is not None
+                else REPORT_WRITER_TEMPLATE_GUARD if guard else REPORT_WRITER_TEMPLATE)
     text = re.sub(r"\{(" + "|".join(REPORT_SLOTS) + r")\}", lambda m: values[m.group(1)], template)
     return [{"role": "system", "content": REPORT_WRITER_SYSTEM}, {"role": "user", "content": text}]

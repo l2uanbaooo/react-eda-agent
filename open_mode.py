@@ -118,13 +118,36 @@ def without_typed_answer(steps: list[dict]) -> list[dict]:
     return out
 
 
+CLEANING_OPS = ["fillna", "dropna", "drop_duplicates", "drop(", "replace(", "astype", "to_numeric", "to_datetime",
+                "str.lower", "str.strip", "query(", "clip(", "interpolate", "mask(", "where("]
+ANALYSIS_OPS = ["describe", "corr(", "groupby", "value_counts", "quantile", "mean(", "median(", "std(", "agg(",
+                "pivot", "crosstab", "skew", "isnull", "isna", "duplicated", "nunique"]
+
+
+def code_actions(steps: list[dict], n_figures: int) -> str:
+    """The harness's own list of what the executed code did (writer input of report_writer_v2).
+    Steps that assign `answer` are skipped (their text is the model's own claim, not an operation)."""
+    real = [s for s in steps if not ANSWER_ASSIGN_RE.search(s["code"])]
+    lines = []
+    for title, ops in (("Cleaning operations executed", CLEANING_OPS), ("Analysis operations executed", ANALYSIS_OPS)):
+        found = [f"{op.rstrip('(')} (step {s['step']})" for s in real for op in ops if op in s["code"]]
+        lines.append(f"- {title}: {', '.join(dict.fromkeys(found)) if found else 'none'}")
+    lines.append(f"- Charts saved: {n_figures}")
+    if not any(op in s["code"] for s in real for op in CLEANING_OPS):
+        lines.append("- => NO data cleaning was applied by code: every statistic describes the raw data.")
+    if not any("corr(" in s["code"] for s in real):
+        lines.append("- => Correlations were NOT computed by code in this analysis (they can only be quoted from the DATA PROFILE).")
+    return "\n".join(lines)
+
+
 def build_writer_messages(cfg, file_label: str, profile: str, steps: list[dict], answer, answer_found: bool,
                           figures: list[tuple[str, dict]]) -> tuple[list[dict], dict]:
     from report import chart_card, _fig_title
     guard = writer_guard(cfg)
     if guard:
         steps = without_typed_answer(steps)
-    fixed = sum(len(m["content"]) for m in P.report_writer_messages("", "", "", "", "", guard=guard))
+    fixed = sum(len(m["content"]) for m in P.report_writer_messages(
+        "", "", "", "", "", guard=guard, actions="" if (guard and cfg.report_writer_v2) else None)) + 400
     room = writer_input_budget(cfg) - fixed - len(file_label)
     prof = truncate_middle(profile, min(3000, room // 4))
     if guard:
@@ -135,10 +158,11 @@ def build_writer_messages(cfg, file_label: str, profile: str, steps: list[dict],
     charts = "\n".join(chart_card(f, _fig_title(f, name)) for name, f in figures) or "(no chart was saved)"
     charts = truncate_middle(charts, 1200)
     steps_text, cut = format_steps(steps, room - len(prof) - len(ans) - len(charts))
-    msgs = P.report_writer_messages(file_label, prof, steps_text, ans, charts, guard=guard)
+    actions = code_actions(steps, len(figures)) if (guard and cfg.report_writer_v2) else None
+    msgs = P.report_writer_messages(file_label, prof, steps_text, ans, charts, guard=guard, actions=actions)
     info = {"prompt_chars": sum(len(m["content"]) for m in msgs), "budget_chars": writer_input_budget(cfg),
             "steps_included": len(steps), "steps_shortened": cut, "profile_shortened": prof != profile,
-            "answer_given_to_writer": not guard}
+            "answer_given_to_writer": not guard, "writer_v2": actions is not None}
     return msgs, info
 
 
@@ -161,10 +185,18 @@ def clean_report(text: str) -> str:
 # ----------------------------------------------------------------------------
 # Grounding check (deterministic): numbers of the report vs what the code printed
 # ----------------------------------------------------------------------------
+SCI_RE = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?[eE][+-]?\d+(?!\w)")
+
+
 def _numbers(text: str) -> list[tuple[str, float, int, bool]]:
-    """(token, value, decimals, followed by %) for every number token."""
+    """(token, value, decimals, followed by %) for every number token. A scientific-notation token
+    (2.069e+05) gets the decimals that match its precision (-2: tolerance 50)."""
     text = text.replace("−", "-")
     out = []
+    for m in SCI_RE.finditer(text):
+        mant, exp = re.split("[eE]", m.group(0))
+        out.append((m.group(0), float(m.group(0)), (len(mant.split(".")[1]) if "." in mant else 0) - int(exp), False))
+    text = SCI_RE.sub(" ", text)
     for m in NUMBER_RE.finditer(text):
         tok = m.group(0)
         dec = len(tok.split(".")[1]) if "." in tok else 0
@@ -189,6 +221,10 @@ def grounding(report_md: str, source_text: str) -> dict:
         tol = 0.5 * 10 ** -dec + 1e-9
         if near(v, tol) or near(-v, tol) or (pct and near(v / 100, tol / 100)):
             continue
+        if re.fullmatch(r"\d{1,3}(\.\d{3})+", tok):         # Vietnamese thousands dots: 20.640 = 20640
+            v2 = float(tok.replace(".", ""))
+            if near(v2, 0.5 + 1e-9) or near(v2, 0.0005 * v2 + 1e-9):   # exact, or rounded to 4 significant digits
+                continue
         ungrounded.append(tok + ("%" if pct else ""))
     return {"numbers": len(nums), "ungrounded": len(ungrounded), "ungrounded_tokens": ungrounded[:60],
             "method": "number tokens outside headings vs numbers printed by phase-1 code, the profile and `answer`; "

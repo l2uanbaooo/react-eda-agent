@@ -26,9 +26,11 @@ from config import load_config  # noqa: E402
 
 SUPPORTED = (".csv", ".tsv", ".txt", ".xlsx", ".json", ".jsonl", ".parquet")
 MAX_UPLOAD_MB = 50
+PINNED_PANDAS = "2.2.3"          # requirements: pandas 3.x changes the string dtype
 # Demo configuration, decided by the pre-registered criteria in eval/open_guard_registration.md:
 # open_guard_lite met C1 and C3 on open-lite-s42 (eval/OPEN_FACTCHECK_lite_s42.md); open_guard stays OFF.
-DEMO_OVERRIDES = {"open_guard_lite": True, "open_guard": False, "error_hint_v2": True}
+DEMO_OVERRIDES = {"open_guard_lite": True, "open_guard": False, "error_hint_v2": True,
+                  "report_writer_v2": True}
 # Fixed warning shown on every page (share from eval/OPEN_FACTCHECK_lite_s42.md: 7/43 claims wrong or fabricated)
 DEMO_WARNING = ("Báo cáo do model 14B viết; khoảng 16% khẳng định có thể sai, "
                 "hãy kiểm tra số liệu trước khi dùng.")
@@ -104,6 +106,10 @@ def main() -> None:
     st.caption("Tải lên một tệp dữ liệu. Agent tự chạy code trong sandbox để phân tích (pha 1), rồi viết báo cáo "
                "tiếng Việt bằng một lượt gọi LLM, không chạy thêm code (pha 2).")
     cfg = load_config()
+    import pandas as pd
+    if pd.__version__ != PINNED_PANDAS:
+        st.warning(f"Streamlit đang chạy với pandas {pd.__version__} (dự án pin {PINNED_PANDAS}): có thể bạn không mở app "
+                   "bằng .venv. Hãy chạy `.\\.venv\\Scripts\\streamlit.exe run app.py`.")
     with st.sidebar:
         st.subheader("Kết nối LLM")
         typed = st.text_input("URL Ollama (tunnel Kaggle)", value=cfg.ollama_url, key="ollama_url",

@@ -420,7 +420,7 @@ _ORIGIN = {"auto": "tự động", "agent": "agent"}
 
 def _html_block(b: dict, counter: list[int]) -> str:
     e = html.escape
-    tag = f' <span class="src">({_ORIGIN[b["origin"]]})</span>'
+    tag = "" if b["origin"] == "meta" else f' <span class="src">({_ORIGIN[b["origin"]]})</span>'
     if b["kind"] == "p":
         return f"<p>{e(b['text'])}{tag}</p>"
     if b["kind"] == "list":
@@ -615,7 +615,7 @@ def build_open_report(run_dir: Path, name: str, dataset: str, datasets_dir: Path
         ["Ký tự CJK trong báo cáo", f"{p2.get('cjk_chars', 0)}" + (f" ({p2.get('cjk_sample')})" if p2.get("cjk_flag") else "")],
         ["Kiểm tra con số (không dùng LLM; chỉ số thô)",
          (f"{g.get('ungrounded')}/{g.get('numbers')} con số không tìm thấy trong output của code: "
-          f"{', '.join(g.get('ungrounded_tokens') or []) or '-'}") if g else "không áp dụng (không có báo cáo)"]])
+          f"{', '.join(g.get('ungrounded_tokens') or []) or '-'}") if g else "không áp dụng (không có báo cáo)"]], origin="meta")
     sec: list[list[dict]] = [[] for _ in SECTIONS]
     try:
         frames, sheets = load_frames(Path(datasets_dir) / dataset)

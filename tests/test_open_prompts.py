@@ -28,8 +28,9 @@ def test_writer_prompt_sections_and_rules():
     pos = [P.REPORT_WRITER_TEMPLATE.index(f"## {s}") for s in SECTIONS_1_7]
     assert pos == sorted(pos)
     assert "Vietnamese" in P.REPORT_WRITER_TEMPLATE and "correlation does not imply causation" in P.REPORT_WRITER_TEMPLATE
-    for slot in P.REPORT_SLOTS:
-        assert P.REPORT_WRITER_TEMPLATE.count("{" + slot + "}") == 1
+    for slot in P.REPORT_SLOTS:                      # `actions` exists only in the v2 template; the original is unchanged
+        assert P.REPORT_WRITER_TEMPLATE.count("{" + slot + "}") == (0 if slot == "actions" else 1)
+        assert P.REPORT_WRITER_TEMPLATE_V2.count("{" + slot + "}") == (0 if slot == "answer" else 1)
 
 
 def test_writer_prompt_filled_in_one_pass():
