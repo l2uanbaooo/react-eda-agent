@@ -26,6 +26,9 @@ from config import load_config  # noqa: E402
 
 SUPPORTED = (".csv", ".tsv", ".txt", ".xlsx", ".json", ".jsonl", ".parquet")
 MAX_UPLOAD_MB = 50
+# Demo configuration, decided by the pre-registered criteria in eval/open_guard_registration.md:
+# open_guard_lite met C1 and C3 on open-lite-s42 (eval/OPEN_FACTCHECK_lite_s42.md); open_guard stays OFF.
+DEMO_OVERRIDES = {"open_guard_lite": True, "open_guard": False}
 
 
 class UploadError(ValueError):
@@ -57,7 +60,7 @@ def save_upload(name: str, data: bytes, upload_root: Path) -> tuple[Path, str]:
 
 def analyze_upload(name: str, data: bytes, cfg=None, llm=None) -> dict:
     """Upload -> open mode (phase 1 EDA + phase 2 one writer call) -> HTML report."""
-    cfg = cfg or load_config()
+    cfg = (cfg or load_config()).replace(**DEMO_OVERRIDES)
     if llm is None:
         from llm import OllamaClient
         llm = OllamaClient(cfg)
@@ -90,7 +93,9 @@ def main() -> None:
     cfg = load_config()
     with st.sidebar:
         st.subheader("Cấu hình")
-        st.write(f"Model: `{cfg.model}`  \nSandbox: `{cfg.sandbox_mode}`  \nTối đa {cfg.open_max_steps} bước")
+        st.write(f"Model: `{cfg.model}`  \nSandbox: `{cfg.sandbox_mode}`  \nTối đa {cfg.open_max_steps} bước  \n"
+                 "Chế độ: `open_guard_lite` (người viết báo cáo chỉ dùng output đã chạy; "
+                 "phân tích chưa xong thì không viết báo cáo)")
         if st.button("Kiểm tra kết nối LLM"):
             h = OllamaClient(cfg).health(warmup=False)
             if h.get("ok"):

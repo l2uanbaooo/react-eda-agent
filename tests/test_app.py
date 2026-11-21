@@ -64,6 +64,10 @@ def test_analyze_upload_end_to_end(tmp_path, monkeypatch):
     assert "/_uploads/" in llm.path.replace("\\", "/") and llm.path.endswith("my_sales.csv")
     res = out["result"]
     assert res["phase2"]["llm_calls"] == 1 and res["phase2"]["code_executed"] is False
+    # demo configuration: open_guard_lite (writer gets no typed answer), open_guard off
+    assert res["phase1"]["open_guard_lite"] is True and res["phase1"]["open_guard"] is False
+    assert res["phase2"]["answer_given_to_writer"] is False
+    assert "key_findings" not in llm.calls[-1][1]["content"]
     html = out["html_path"].read_text(encoding="utf-8").split("</head>", 1)[1]
     assert "<h2>1. Tổng quan dataset</h2>" in html and "8. Phụ lục" in html
     assert len(llm.calls) == 4                         # 3 phase-1 calls + exactly 1 writer call
