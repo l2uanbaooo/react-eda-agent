@@ -57,20 +57,25 @@ def test_groups_by_config_ignoring_seed(tmp_path):
 TASKS8 = [f"G{g}_0{i}" for g in (1, 2) for i in range(1, 5)]
 
 
-def _decide(tmp_path, ref_passes, fix_passes, targets):
+def _decide(tmp_path, ref_passes, fix_passes, targets, targeted=False):
     """ref_passes/fix_passes: {task: passes over 3 seeds}; builds 3+3 runs."""
     for s in (42, 43, 44):
         k = s - 42
         _write_run(tmp_path, f"ref-s{s}", s, False, {t: k < ref_passes.get(t, 3) for t in TASKS8})
         _write_run(tmp_path, f"fix-s{s}", s, True, {t: k < fix_passes.get(t, 3) for t in TASKS8})
     tf = tmp_path / "targets.json"
+    fx = {"flag": "profiling", "targets": targets, "log_evidence": {t: "class gone" for t in targets}}
+    if targeted:
+        fx["rule"] = "targeted_keep_rule"
     tf.write_text(json.dumps({"keep_rule": {"1_net_pass_gain_min": 4,
                                             "3_max_passes_lost_on_always_pass_tasks": 2,
                                             "4_min_share_of_gained_passes_from_target_tasks": 0.75},
-                              "fixes": {"FX": {"flag": "profiling", "targets": targets,
-                                               "log_evidence": {t: "class gone" for t in targets}}}}))
+                              "targeted_keep_rule": {"applies_to": ["FX"], "1t_min_passing_target_runs": 4,
+                                                     "1t_target_runs_total": 3 * len(targets),
+                                                     "3_max_passes_lost_on_always_pass_tasks": 2},
+                              "fixes": {"FX": fx}}))
     runs = [CMP._load_run(tmp_path, f"{p}-s{s}") for p in ("ref", "fix") for s in (42, 43, 44)]
-    return CMP.decide(CMP.compare(runs), "FX", tf)
+    return CMP.decide(CMP.compare(runs), "FX", tf, runs=runs)
 
 
 def test_decide_accepts_target_driven_gain(tmp_path):
@@ -100,6 +105,30 @@ def test_decide_rejects_small_or_regressing_changes(tmp_path):
     assert d["checks"]["3_lost_on_always_pass"]["value"] == 3 and not d["checks"]["3_lost_on_always_pass"]["ok"]
 
 
+def test_targeted_rule_judges_target_runs_only(tmp_path):
+    # reference 2/6 on the targets; fix 4/6 -> automatic conditions met although net gain is only +2
+    d = _decide(tmp_path, {"G1_01": 1, "G1_02": 1}, {"G1_01": 2, "G1_02": 2}, ["G1_01", "G1_02"], targeted=True)
+    assert d["rule"] == "targeted_keep_rule" and set(d["checks"]) == {
+        "1t_passing_target_runs", "2_no_always_pass_collapse", "3_lost_on_always_pass"}
+    assert d["checks"]["1t_passing_target_runs"]["value"] == "4/6"
+    assert d["checks"]["1t_passing_target_runs"]["reference"] == "2/6"
+    assert d["verdict"].startswith("PENDING 4b")
+    # every target is listed for the log check, with per-run facts
+    assert set(d["4b_log_check_required_for"]) == {"G1_01", "G1_02"}
+    assert len(d["target_run_facts"]) == 6 and {x["run"] for x in d["target_run_facts"]} == {
+        "fix-s42", "fix-s43", "fix-s44"}
+    assert "Target runs" in CMP.decision_markdown(d)
+
+
+def test_targeted_rule_rejects(tmp_path):
+    d = _decide(tmp_path, {"G1_01": 1, "G1_02": 1}, {"G1_01": 2, "G1_02": 1}, ["G1_01", "G1_02"], targeted=True)
+    assert d["checks"]["1t_passing_target_runs"]["value"] == "3/6" and d["verdict"].startswith("REJECT")
+    d = _decide(tmp_path / "b", {"G1_01": 1, "G1_02": 1}, {"G1_01": 3, "G1_02": 3, "G2_04": 1},
+                ["G1_01", "G1_02"], targeted=True)                           # an always-pass task collapses
+    assert d["checks"]["1t_passing_target_runs"]["ok"] and not d["checks"]["2_no_always_pass_collapse"]["ok"]
+    assert d["verdict"].startswith("REJECT")
+
+
 def test_real_targets_file_is_consistent():
     spec = json.loads((ROOT / "eval" / "fix_targets.json").read_text(encoding="utf-8"))
     tasks = {t["id"] for t in json.loads((ROOT / "eval" / "tasks.json").read_text(encoding="utf-8"))["tasks"]}
@@ -108,6 +137,13 @@ def test_real_targets_file_is_consistent():
         assert set(fx["targets"]) <= tasks and set(fx["log_evidence"]) == set(fx["targets"])
     assert spec["keep_rule"]["1_net_pass_gain_min"] == 4
     assert spec["keep_rule"]["4_min_share_of_gained_passes_from_target_tasks"] == 0.75
+    tr = spec["targeted_keep_rule"]
+    assert spec["fixes"]["F2F3"]["rule"] == "targeted_keep_rule" and tr["applies_to"] == ["F2F3"]
+    assert tr["1t_min_passing_target_runs"] == 4
+    assert tr["1t_target_runs_total"] == 3 * len(spec["fixes"]["F2F3"]["targets"]) == 6
+    assert tr["2_no_always_pass_task_drops_to_at_most"] == spec["keep_rule"]["2_no_always_pass_task_drops_to_at_most"]
+    assert tr["3_max_passes_lost_on_always_pass_tasks"] == spec["keep_rule"]["3_max_passes_lost_on_always_pass_tasks"]
+    assert "rule" not in spec["fixes"]["F1"] and "rule" not in spec["fixes"]["F4"]
 
 
 def test_single_run_has_no_sd(tmp_path):

@@ -117,46 +117,81 @@ def compare(runs: list[dict]) -> dict:
 TARGETS_FILE = ROOT / "eval" / "fix_targets.json"
 
 
-def decide(c: dict, fix: str, targets_file: Path = TARGETS_FILE) -> dict:
+def _target_run_facts(runs: list[dict], targets: set) -> list[dict]:
+    """Per fix run of a target task: the facts a 4b log check starts from."""
+    out = []
+    for r in runs:
+        for res in r["results"]:
+            if res["task_id"] in targets:
+                out.append({"run": r["run_id"], "task": res["task_id"], "passed": res["passed"],
+                            "status": res["status"], "n_repeated_code": res.get("n_repeated_code", 0),
+                            "answer_type": type(res.get("answer")).__name__,
+                            "reason": (res.get("check") or {}).get("reason", "")[:120]})
+    return sorted(out, key=lambda x: (x["task"], x["run"]))
+
+
+def decide(c: dict, fix: str, targets_file: Path = TARGETS_FILE, runs: list[dict] | None = None) -> dict:
     """Apply the pre-registered keep rule (eval/fix_targets.json): group 0 =
-    reference, group 1 = the fix. Condition 4b (error class gone in the logs)
-    cannot be automated: the runs to read are listed for a manual check."""
+    reference, group 1 = the fix. A fix with "rule": "targeted_keep_rule" is
+    judged on its target runs (1t) instead of conditions 1 and 4. Condition 4b
+    (error class gone in the logs) cannot be automated: the runs to read are
+    listed for a manual check (with per-run facts when `runs` is given)."""
     spec = json.loads(Path(targets_file).read_text(encoding="utf-8"))
-    rule, fx = spec["keep_rule"], spec["fixes"][fix]
+    fx = spec["fixes"][fix]
+    rule_name = fx.get("rule", "keep_rule")
+    rule = spec[rule_name]
     if len(c["groups"]) != 2:
         raise ValueError("--decide needs exactly two groups: reference and fix")
     ref, new = c["groups"]
     tasks, targets = c["tasks"], set(fx["targets"])
     delta = {t: new["pass_count"][t] - ref["pass_count"][t] for t in tasks}
     always_pass = [t for t in tasks if ref["seen"][t] and ref["pass_count"][t] == ref["seen"][t]]
-    gained = sum(d for d in delta.values() if d > 0)
-    gained_targets = sum(d for t, d in delta.items() if d > 0 and t in targets)
     lost_on_always = sum(max(0, -delta[t]) for t in always_pass)
     collapsed = [t for t in always_pass if new["seen"][t] and new["pass_count"][t] * 3 <= new["seen"][t]]
-    share = gained_targets / gained if gained else 0.0
-    checks = {
-        "1_net_gain": {"value": sum(delta.values()), "need": f">= {rule['1_net_pass_gain_min']}",
-                       "ok": sum(delta.values()) >= rule["1_net_pass_gain_min"]},
+    common = {
         "2_no_always_pass_collapse": {"value": collapsed, "need": "none at <= 1/3", "ok": not collapsed},
         "3_lost_on_always_pass": {"value": lost_on_always,
                                   "need": f"<= {rule['3_max_passes_lost_on_always_pass_tasks']}",
                                   "ok": lost_on_always <= rule["3_max_passes_lost_on_always_pass_tasks"]},
-        "4_share_from_targets": {"value": round(share, 3), "gained": gained, "gained_on_targets": gained_targets,
-                                 "need": f">= {rule['4_min_share_of_gained_passes_from_target_tasks']}",
-                                 "ok": gained > 0 and share >= rule["4_min_share_of_gained_passes_from_target_tasks"]},
     }
-    to_verify = {t: {"criterion": fx["log_evidence"][t], "runs": new["runs"]}
-                 for t in sorted(targets) if delta.get(t, 0) > 0}
+    if rule_name == "targeted_keep_rule":
+        if fix not in rule["applies_to"]:
+            raise ValueError(f"{fix} is not listed in targeted_keep_rule.applies_to")
+        passed_t = sum(new["pass_count"][t] for t in targets)
+        seen_t = sum(new["seen"][t] for t in targets)
+        need, total = rule["1t_min_passing_target_runs"], rule["1t_target_runs_total"]
+        checks = {"1t_passing_target_runs": {
+            "value": f"{passed_t}/{seen_t}", "reference": f"{sum(ref['pass_count'][t] for t in targets)}/"
+                                                          f"{sum(ref['seen'][t] for t in targets)}",
+            "need": f">= {need}/{total}", "ok": seen_t == total and passed_t >= need}, **common}
+        to_verify = {t: {"criterion": fx["log_evidence"][t], "runs": new["runs"]} for t in sorted(targets)}
+    else:
+        gained = sum(d for d in delta.values() if d > 0)
+        gained_targets = sum(d for t, d in delta.items() if d > 0 and t in targets)
+        share = gained_targets / gained if gained else 0.0
+        checks = {
+            "1_net_gain": {"value": sum(delta.values()), "need": f">= {rule['1_net_pass_gain_min']}",
+                           "ok": sum(delta.values()) >= rule["1_net_pass_gain_min"]},
+            **common,
+            "4_share_from_targets": {"value": round(share, 3), "gained": gained, "gained_on_targets": gained_targets,
+                                     "need": f">= {rule['4_min_share_of_gained_passes_from_target_tasks']}",
+                                     "ok": gained > 0 and share >= rule["4_min_share_of_gained_passes_from_target_tasks"]},
+        }
+        to_verify = {t: {"criterion": fx["log_evidence"][t], "runs": new["runs"]}
+                     for t in sorted(targets) if delta.get(t, 0) > 0}
     same_seeds = sorted(ref["seeds"]) == sorted(new["seeds"])
     automatic_ok = all(v["ok"] for v in checks.values()) and same_seeds
-    return {"fix": fix, "flag": fx["flag"], "targets": sorted(targets), "checks": checks,
+    fix_runs = [r for r in (runs or []) if r["run_id"] in new["runs"]]
+    return {"fix": fix, "flag": fx["flag"], "rule": rule_name, "targets": sorted(targets), "checks": checks,
             "same_seeds": same_seeds, "4b_log_check_required_for": to_verify,
+            "target_run_facts": _target_run_facts(fix_runs, targets),
             "verdict": ("PENDING 4b LOG CHECK (automatic conditions met)" if automatic_ok
                         else "REJECT: keep the flag OFF")}
 
 
 def decision_markdown(d: dict) -> str:
-    lines = ["", f"## Decision for {d['fix']} (flag `{d['flag']}`), rule from eval/fix_targets.json", "",
+    lines = ["", f"## Decision for {d['fix']} (flag `{d['flag']}`), rule `{d.get('rule', 'keep_rule')}` "
+                 "from eval/fix_targets.json", "",
              f"Targets: {', '.join(d['targets'])}; same seeds as reference: {d['same_seeds']}", "",
              "| Condition | Value | Needed | OK |", "|---|---|---|---|"]
     for name, v in d["checks"].items():
@@ -166,6 +201,12 @@ def decision_markdown(d: dict) -> str:
         lines.append("4b - read these logs and confirm the target error class is gone:")
         lines += [f"- {t}: {x['criterion']} (runs: {', '.join(x['runs'])})"
                   for t, x in d["4b_log_check_required_for"].items()]
+    if d.get("target_run_facts"):
+        lines += ["", "Target runs (facts from the result files; the logs still have to be read):", "",
+                  "| Task | Run | Passed | Status | Repeated code | answer type | Checker reason |",
+                  "|---|---|---|---|---|---|---|"]
+        lines += [f"| {x['task']} | {x['run']} | {x['passed']} | {x['status']} | {x['n_repeated_code']} | "
+                  f"{x['answer_type']} | {x['reason'].replace('|', '/')} |" for x in d["target_run_facts"]]
     return "\n".join(lines) + "\n"
 
 
@@ -212,9 +253,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--decide", default=None, help="fix id in eval/fix_targets.json (e.g. F1): apply the keep rule")
     args = ap.parse_args(argv)
     runs_dir = Path(load_config().runs_dir)
-    c = compare([_load_run(runs_dir, r) for r in args.runs])
+    runs = [_load_run(runs_dir, r) for r in args.runs]
+    c = compare(runs)
     if args.decide:
-        c["decision"] = decide(c, args.decide)
+        c["decision"] = decide(c, args.decide, runs=runs)
     out = runs_dir / "_compare" / args.out
     out.mkdir(parents=True, exist_ok=True)
     (out / "compare.json").write_text(json.dumps(c, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
