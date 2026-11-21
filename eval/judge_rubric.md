@@ -75,3 +75,25 @@ riêng ở `eval/open_guard_registration.md`.
 
 `eval/judge_calibration.xlsx`, sinh tự động cùng script judge (viết sau khi có `report.py`).
 Các cột: `report_id`, `judge` (`chatgpt` / `qwen` / `human`), `repeat`, `c1`…`c6`, `total`, `run_date`, `model`, `comment`.
+
+## Quyết định chấm (ghi ngày 2026-11-21, trước khi chấm báo cáo nào; thay thế phần "Quyết định: báo cáo nào được chấm" nếu mâu thuẫn)
+
+Chấm **hai bộ, báo cáo kết quả tách riêng**:
+
+| Bộ | Báo cáo | ChatGPT (judge chính) | Qwen `qwen2.5:14b-instruct` | Chấm tay |
+|---|---|---|---|---|
+| **Bộ chính: `open-lite-s42`** (cấu hình demo) | 5 báo cáo hoàn chỉnh: sales, hr, transactions, sensors, eu_sales (clinic "chưa hoàn tất" nên không chấm) | **2 lần** mỗi báo cáo, mỗi lần một chat mới | 2 lần | **3 báo cáo**, chấm **trước khi xem điểm judge** |
+| **Bộ đã đăng ký: `open-full-s42`** | 6 báo cáo (gồm clinic) | **1 lần** mỗi báo cáo | 2 lần | không |
+
+- **3 báo cáo chấm tay:** chọn bằng `random.Random(42).sample(sorted(tên 5 báo cáo), 3)`, ra eu_sales, transactions, sales (đều thuộc `open-lite-s42`).
+- **Đầu vào:** `runs/_reports/<run>/<dataset>/report_judge.md`, chèn vào `eval/judge_prompt.txt` bằng phép thay chuỗi.
+  Các file đã chèn sẵn để dán vào ChatGPT: `eval/judge_prompts/<run>_<dataset>.txt`.
+- **Ghi điểm:** ChatGPT và chấm tay ghi vào `eval/judge_calibration.xlsx`; Qwen do `eval/judge.py` ghi vào `eval/judge_qwen.json`.
+  Điểm Qwen **không được hiển thị** cho tới khi 3 báo cáo chấm tay đã có điểm (`judge.py --analyze` từ chối chạy nếu thiếu).
+- **Phân tích** (`judge.py --analyze`, ghi ra `eval/judge_analysis.md`):
+  - so điểm judge với kết quả đối chiếu sự thật của từng bộ: tỉ lệ khẳng định SAI hoặc BỊA của từng báo cáo, và có/không mô tả biểu đồ không tồn tại.
+    Nguồn: `eval/open_lite_claims.json` và bảng trong `eval/OPEN_FACTCHECK_s42.md`;
+  - độ ổn định giữa 2 lần chấm của ChatGPT;
+  - độ khớp Qwen–ChatGPT và chấm tay–judge.
+- **Lưu ý khi đọc kết quả:** judge không thấy dữ liệu nên không kiểm được độ đúng của con số. Điểm judge cao trên một báo cáo có nhiều SAI/BỊA
+  là một phát hiện cần báo cáo, không phải lý do để sửa rubric.
