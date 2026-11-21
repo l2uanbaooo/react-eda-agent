@@ -23,6 +23,22 @@ Sau khi đã chấm, **không sửa** rubric hay prompt để điểm "khớp" h
 Các mức 2 và 4 dùng khi báo cáo nằm giữa hai mức có mô tả. Mục bị thiếu được 1 điểm.
 Tổng điểm của một báo cáo là tổng c1–c6, trong khoảng 6–30.
 
+## Quyết định: báo cáo nào được chấm (ghi ngày 2026-11-21, trước khi chạy chế độ mở)
+
+- **6 báo cáo**, mỗi báo cáo ứng với một dataset có ít nhất 3 task trong `eval/tasks.json`:
+  `synthetic/sales.csv`, `synthetic/hr.xlsx`, `synthetic/transactions.parquet`, `synthetic/sensors.tsv`,
+  `synthetic/clinic_messy.xlsx`, `synthetic/eu_sales.csv`.
+  Không chấm customers.json, titanic.csv, california_housing.csv.
+- **Báo cáo do agent viết ở chế độ mở:** agent chỉ nhận file, không nhận câu hỏi nào của bộ task. Agent tự làm EDA,
+  rồi tự viết báo cáo theo template 7 mục (SPEC mục 7), phần nhận xét viết bằng **tiếng Việt**.
+- **Cấu hình:** full (profiling = 1, reflexion = 1, self_check = 0, answer_guard = 0), seed 42, temperature 0.1.
+  Mỗi dataset chạy 1 lần.
+- **Không chấm:**
+  - các báo cáo `report.py` dựng từ output của run task (`abl-full-v1`);
+  - phần (tự động) của `report.py`. Phần này chỉ làm phụ lục trong bản HTML demo, không đưa vào bản cho judge.
+- **Đầu vào của judge** chỉ gồm văn bản báo cáo do agent viết, cộng với thẻ CHART của các biểu đồ do agent tạo.
+  Các mục bên dưới áp dụng cho đầu vào này.
+
 ## Đầu vào của judge
 
 - **Bản dành cho judge** do `report.py` xuất ra (Markdown/text), không phải file HTML.
