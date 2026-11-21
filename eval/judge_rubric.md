@@ -39,6 +39,10 @@ Tổng điểm của một báo cáo là tổng c1–c6, trong khoảng 6–30.
 - **Đầu vào của judge** chỉ gồm văn bản báo cáo do agent viết, cộng với thẻ CHART của các biểu đồ do agent tạo.
   Các mục bên dưới áp dụng cho đầu vào này.
 
+**Trạng thái (2026-11-21):** 6 báo cáo `open-full-s42` đã được sinh nhưng **chưa chấm bằng judge**. Đối chiếu với
+ground truth cho thấy 21/58 khẳng định là SAI hoặc BỊA (`eval/OPEN_FACTCHECK_s42.md`). Bản sửa `open_guard` được đăng ký
+riêng ở `eval/open_guard_registration.md`.
+
 ## Đầu vào của judge
 
 - **Bản dành cho judge** do `report.py` xuất ra (Markdown/text), không phải file HTML.
