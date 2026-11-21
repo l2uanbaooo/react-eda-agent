@@ -1,0 +1,57 @@
+# Rubric và giao thức chấm chất lượng báo cáo (E4)
+
+Đăng ký ngày 2026-11-21, **trước khi viết `report.py`** và trước khi có báo cáo nào.
+Sau khi đã chấm, **không sửa** rubric hay prompt để điểm "khớp" hơn (SPEC mục 12).
+
+## Prompt chấm (cố định)
+
+`eval/judge_prompt.txt`: dùng nguyên văn cho cả judge chính (ChatGPT) và judge phụ (Qwen).
+- Báo cáo được chèn vào chỗ `{report}` bằng phép thay chuỗi, **không** dùng `str.format`, vì prompt có dấu `{}` trong mẫu JSON.
+- Judge trả về một đối tượng JSON gồm `c1`…`c6` (số nguyên 1–5) và `comment`.
+
+## 6 tiêu chí (mô tả đầy đủ các mức 1/3/5 trong prompt)
+
+| Mã | Tiêu chí | Mục của template (SPEC mục 7) |
+|---|---|---|
+| c1 | Mô tả dữ liệu: nguồn, kích thước, sheet, cột, kiểu dữ liệu, vấn đề định dạng | 1–2 |
+| c2 | Chất lượng dữ liệu: missing, trùng lặp, giá trị và ngày không hợp lệ; cách xử lý | 3 |
+| c3 | Thống kê mô tả và so sánh nhóm (đơn vị, làm tròn, tính trên những dòng nào) | 4 |
+| c4 | Quan hệ giữa các biến: định lượng, ngoại lệ, cảnh báo tương quan không phải nhân quả, không khẳng định nhân quả | 5 |
+| c5 | Biểu đồ: đúng loại, có tiêu đề và nhãn trục, nhận xét chính được nêu trong bài | 6 |
+| c6 | Kết luận và khuyến nghị: mỗi kết luận kèm con số, nêu giới hạn, khuyến nghị cụ thể | 7 |
+
+Các mức 2 và 4 dùng khi báo cáo nằm giữa hai mức có mô tả. Mục bị thiếu được 1 điểm.
+Tổng điểm của một báo cáo là tổng c1–c6, trong khoảng 6–30.
+
+## Đầu vào của judge
+
+- **Bản dành cho judge** do `report.py` xuất ra (Markdown/text), không phải file HTML.
+  - Bỏ mục 8 (phụ lục: model, sandbox, số lần retry) và mọi tên hệ thống hay tên model, để judge không biết báo cáo do ai tạo.
+  - Mỗi biểu đồ được thay bằng một **thẻ CHART** dạng text: loại biểu đồ, tiêu đề, nhãn trục, các series, số điểm dữ liệu.
+  - Cả hai judge nhận **cùng một đầu vào**, không gửi ảnh, để điểm của hai judge so sánh được với nhau.
+- Judge không thấy dữ liệu gốc. Độ đúng của các con số được kiểm tra riêng bằng phần chấm tự động (không dùng LLM), sẽ viết sau khi có `report.py`.
+
+## Judge chính: ChatGPT Plus qua giao diện (cách B)
+
+- Mỗi báo cáo được chấm **2 lần**, mỗi lần trong **một chat mới**. Tắt Memory và Custom instructions.
+- Dùng cùng một model cho mọi lần chấm. Ghi lại tên model hiển thị và ngày chạy.
+- Mỗi chat chỉ dán prompt đã chèn báo cáo, không thêm gì khác. Copy nguyên đối tượng JSON trả về.
+- **Điểm chính** của mỗi tiêu chí là trung bình của 2 lần chấm.
+- **Độ ổn định** đo theo từng tiêu chí: tỉ lệ trùng khớp tuyệt đối, tỉ lệ lệch không quá 1 điểm, và độ lệch tuyệt đối trung bình giữa 2 lần.
+
+## Judge phụ: `qwen2.5:14b-instruct`
+
+- Gọi qua Ollama trên Kaggle, `judge_temperature = 0`, cùng prompt và cùng đầu vào với judge chính. Chạy 2 lần để xác nhận kết quả tất định.
+- So với judge chính: tương quan Spearman trên tổng điểm, và độ lệch tuyệt đối trung bình theo từng tiêu chí.
+- Lưu ý thiên lệch: judge phụ cùng họ Qwen với model của agent.
+
+## Mốc chấm tay
+
+- Bạn chấm tay 3–4 báo cáo, chọn ngẫu nhiên với seed 42, theo đúng rubric này.
+- Phải chấm **trước khi** xem điểm của bất kỳ judge nào.
+- Dùng để so độ khớp của điểm tay với từng judge.
+
+## Ghi kết quả
+
+`eval/judge_calibration.xlsx`, sinh tự động cùng script judge (viết sau khi có `report.py`).
+Các cột: `report_id`, `judge` (`chatgpt` / `qwen` / `human`), `repeat`, `c1`…`c6`, `total`, `run_date`, `model`, `comment`.

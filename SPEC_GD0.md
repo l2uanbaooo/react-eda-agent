@@ -312,6 +312,7 @@ PASS nhóm 5 = mọi tiêu chí bắt buộc áp dụng được đều = 1. V�
 - Chấm tay đối chiếu: chọn ngẫu nhiên (seed cố định) **8 báo cáo** của agent, dán **cùng prompt rubric** + báo cáo vào ChatGPT (cuộc trò chuyện mới mỗi báo cáo, xóa thông tin hệ thống nào tạo báo cáo). Ghi vào `eval/judge_calibration.xlsx` (cột: `report_id`, `judge`, `c1`…`c6`, `total`, `run_date`, `chatgpt_model`).
 - Báo cáo: tương quan Spearman và độ lệch trung bình tuyệt đối giữa Qwen-judge và ChatGPT-judge. Nếu lệch lớn, nói rõ trong README; không đổi rubric để "khớp" sau khi đã thấy điểm.
 - Lưu ý thiên lệch: nếu sau này dùng ChatGPT chấm cả báo cáo do chính ChatGPT viết, phải ghi rõ đó là tự chấm.
+- **Cập nhật sau GĐ6 (thay thế các điểm trên nếu mâu thuẫn):** judge chính là ChatGPT Plus qua giao diện, mỗi báo cáo chấm 2 lần trong 2 chat mới; judge phụ là Qwen; có thêm mốc chấm tay; không cho ChatGPT tự viết báo cáo. Rubric có mô tả các mức 1/3/5 và giao thức đầy đủ: `eval/judge_prompt.txt`, `eval/judge_rubric.md` (đăng ký trước khi viết `report.py`).
 
 ---
 
