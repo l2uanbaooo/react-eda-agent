@@ -30,7 +30,7 @@ PINNED_PANDAS = "2.2.3"          # requirements: pandas 3.x changes the string d
 # Demo configuration, decided by the pre-registered criteria in eval/open_guard_registration.md:
 # open_guard_lite met C1 and C3 on open-lite-s42 (eval/OPEN_FACTCHECK_lite_s42.md); open_guard stays OFF.
 DEMO_OVERRIDES = {"open_guard_lite": True, "open_guard": False, "error_hint_v2": True,
-                  "report_writer_v2": True}
+                  "report_writer_v2": True, "open_guard_v2": True}
 # Fixed warning shown on every page (share from eval/OPEN_FACTCHECK_lite_s42.md: 7/43 claims wrong or fabricated)
 DEMO_WARNING = ("Báo cáo do model 14B viết; khoảng 16% khẳng định có thể sai, "
                 "hãy kiểm tra số liệu trước khi dùng.")
@@ -153,6 +153,8 @@ def main() -> None:
                "max_steps": f"agent chưa kết thúc sau {p1['max_steps']} bước"}.get(p1["status"], f"trạng thái {p1['status']}")
         st.warning(f"Phân tích chưa hoàn tất ({why}); không có báo cáo 7 mục. "
                    "Có thể thử lại hoặc dùng một tệp khác.")
+    if p1.get("guard_gave_up"):
+        st.warning("Không đạt ngưỡng biểu đồ: agent không tạo đủ biểu đồ sau các lần nhắc, nên báo cáo có thể không có biểu đồ.")
     if p2.get("cjk_flag"):
         st.warning(f"Báo cáo có {p2['cjk_chars']} ký tự CJK (ví dụ: {p2['cjk_sample']}).")
     if out["error"]:

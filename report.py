@@ -607,6 +607,10 @@ def build_open_report(run_dir: Path, name: str, dataset: str, datasets_dir: Path
         ["Pha 2 (viết báo cáo)", (f"{PHASE2_NOTE_VI} {p2.get('completion_tokens')} token sinh ra; mục thiếu: "
                                   f"{p2.get('sections_missing') or 'không'}") if p2.get("status") == "ok" else
                                  "không chạy: pha 1 không kết thúc bằng FINAL nên không viết báo cáo"],
+        ["open_guard_v2", (f"bật: {p1.get('n_final_refused', 0)} lần FINAL bị từ chối vì thiếu biểu đồ; "
+                           + ("KHÔNG ĐẠT ngưỡng biểu đồ (hết số lần từ chối, FINAL được chấp nhận)"
+                              if p1.get("guard_gave_up") else f"{p1.get('n_figures', '?')} biểu đồ đã lưu"))
+                          if p1.get("open_guard_v2") else "tắt"],
         ["open_guard", (f"bật: {p1.get('n_final_refused', 0)} lần FINAL bị từ chối; {p1.get('n_exec_ok', '?')} bước code "
                         f"thành công, {p1.get('n_figures', '?')} biểu đồ; người viết báo cáo không nhận `answer`")
                        if p1.get("open_guard") else

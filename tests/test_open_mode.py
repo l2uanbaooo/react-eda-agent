@@ -277,3 +277,60 @@ def test_grounding_understands_thousand_dots_and_scientific_notation():
     g = OM.grounding("## 1. x\nCó 20.640 dòng, giá trị lớn nhất 39.320, trung bình 206.900, tối đa 35.680, sai 77.123.", src)
     assert g["ungrounded_tokens"] == ["77.123"]
     assert OM.grounding("## 1. x\nGiá 2.069e+05", src)["ungrounded"] == 0
+
+
+# --------------------------------------------------------------------------
+# open_guard_v2: chart threshold, refusal with a code template, no deadlock, gives up after 3
+# --------------------------------------------------------------------------
+def _v2_cfg(tmp_path, **kw):
+    return _cfg(tmp_path).replace(open_guard_v2=True, open_guard_lite=True, **kw)
+
+
+def test_open_guard_v2_default_off_and_demo_flags():
+    c = load_config(env={})
+    assert c.open_guard_v2 is False and (c.guard_v2_min_figures, c.guard_v2_max_refusals) == (2, 3)
+
+
+def test_v2_refuses_with_template_and_resent_code_runs_again(tmp_path):
+    cfg = _v2_cfg(tmp_path)
+    run_dir = tmp_path / "runs" / "v2"
+    OM.prepare_manifest(run_dir, cfg)
+    data_abs = repr(str((DATASETS / "real" / "titanic.csv").resolve()))
+    load = py(f"df = load_data({data_abs})\nprint(df.shape)")
+    llm = ScriptedLLM([
+        load,
+        "FINAL: done",                  # refused: 0 charts
+        load,                           # the model RESENDS the code: it must run again (old guard deadlocked here)
+        _fig_code("fare_a"), _fig_code("fare_b"),
+        "FINAL: done now",              # accepted: 2 charts
+        REPORT,
+    ])
+    res = OM.run_open(cfg, llm, "real/titanic.csv", run_dir)
+    p1 = res["phase1"]
+    assert p1["status"] == "final" and p1["n_final_refused"] == 1 and p1["n_figures"] == 2
+    assert p1["n_repeated_code"] == 0 and p1["n_exec"] == 4 and p1["guard_gave_up"] is False
+    refusal = llm.calls[2]["messages"][-1]["content"]
+    assert "Do NOT send your previous code again" in refusal and "save_fig(fig1" in refusal and "0 chart" in refusal
+    assert res["phase2"]["status"] == "ok"
+
+
+def test_v2_gives_up_after_three_refusals_and_flags_it(tmp_path):
+    cfg = _v2_cfg(tmp_path)
+    run_dir = tmp_path / "runs" / "v2"
+    OM.prepare_manifest(run_dir, cfg)
+    data_abs = repr(str((DATASETS / "real" / "titanic.csv").resolve()))
+    llm = ScriptedLLM([py(f"df = load_data({data_abs})\nprint(df.shape)")] + ["FINAL: a"] * 4 + [REPORT])
+    res = OM.run_open(cfg, llm, "real/titanic.csv", run_dir)
+    p1 = res["phase1"]
+    assert p1["status"] == "final" and p1["n_final_refused"] == 3 and p1["guard_gave_up"] is True and p1["n_figures"] == 0
+    assert len(llm.calls) == 1 + 4 + 1                              # not 20 steps: the 4th FINAL is accepted
+    out = R.build_open_report(run_dir, res["name"], "real/titanic.csv", DATASETS, tmp_path / "reports")
+    page = (out / "report.html").read_text(encoding="utf-8").split("</head>", 1)[1]
+    assert "KHÔNG ĐẠT ngưỡng biểu đồ" in page
+
+
+def test_v2_ledger_says_no_chart_and_old_flags_unchanged(tmp_path):
+    assert "NO chart exists" in OM.code_actions([{"step": 1, "code": "print(1)", "stdout": ""}], 0)
+    assert "NO chart exists" not in OM.code_actions([{"step": 1, "code": "print(1)", "stdout": ""}], 2)
+    assert OM.writer_guard(load_config(env={})) is False
+    assert OM.writer_guard(load_config(env={}).replace(open_guard_v2=True)) is True

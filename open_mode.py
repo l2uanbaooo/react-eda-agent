@@ -102,7 +102,7 @@ ANSWER_ASSIGN_RE = re.compile(r"^\s*answer\s*=", re.M)
 def writer_guard(cfg) -> bool:
     """Items (2) no typed answer for the writer and (3) no report from an unfinished analysis:
     on with open_guard (which also blocks FINAL in agent.py) and with open_guard_lite (no FINAL block)."""
-    return bool(cfg.open_guard or cfg.open_guard_lite)
+    return bool(cfg.open_guard or cfg.open_guard_lite or cfg.open_guard_v2)
 
 
 def without_typed_answer(steps: list[dict]) -> list[dict]:
@@ -133,6 +133,8 @@ def code_actions(steps: list[dict], n_figures: int) -> str:
         found = [f"{op.rstrip('(')} (step {s['step']})" for s in real for op in ops if op in s["code"]]
         lines.append(f"- {title}: {', '.join(dict.fromkeys(found)) if found else 'none'}")
     lines.append(f"- Charts saved: {n_figures}")
+    if n_figures == 0:
+        lines.append("- => NO chart exists: section 6 must say so.")
     if not any(op in s["code"] for s in real for op in CLEANING_OPS):
         lines.append("- => NO data cleaning was applied by code: every statistic describes the raw data.")
     if not any("corr(" in s["code"] for s in real):
@@ -247,7 +249,8 @@ def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None) ->
               "n_exec_ok": res.n_exec - res.n_exec_errors, "n_exec_errors": res.n_exec_errors,
               "n_repeated_code": res.n_repeated_code, "n_figures": n_fig, "open_guard": cfg.open_guard,
               "open_guard_lite": cfg.open_guard_lite,
-              "n_final_refused": res.n_final_refused,
+              "n_final_refused": res.n_final_refused, "open_guard_v2": cfg.open_guard_v2,
+              "guard_gave_up": res.guard_gave_up,
               "answer_found": res.answer_found, "answer": res.answer, "final_text": res.final_text,
               "llm_tokens": res.llm_tokens, "duration_s": res.duration_s, "agent_error": res.error}
     odir = run_dir / "open" / name

@@ -96,7 +96,8 @@ class AgentResult:
     n_repeated_code: int = 0     # identical code re-sent after a successful run (not re-executed)
     self_check: dict = field(default_factory=dict)   # F1: pre-check answer, whether it changed
     n_resampled: int = 0         # F3: repeated code blocks replaced by a re-sampled call
-    n_final_refused: int = 0     # open_guard: FINAL replies refused by the harness
+    n_final_refused: int = 0     # open_guard / open_guard_v2: FINAL replies refused by the harness
+    guard_gave_up: bool = False  # open_guard_v2: chart threshold not met, FINAL accepted after the refusals
     incidents: list = field(default_factory=list)
     max_consecutive_errors: int = 0
     successful_code: list = field(default_factory=list)
@@ -205,6 +206,18 @@ class ReActAgent:
                            "prompt_tokens": out.prompt_tokens, "completion_tokens": out.completion_tokens,
                            "prompt_chars": sum(len(m["content"]) for m in msgs)}}
             if act.kind == "final":
+                if cfg.open_guard_v2:  # open_guard_v2: only a chart threshold; gives up after N refusals (no deadlock)
+                    n_fig = len(list(self.sandbox.output_dir.glob("*.json")))
+                    if n_fig < cfg.guard_v2_min_figures:
+                        if res.n_final_refused < cfg.guard_v2_max_refusals and i < cfg.max_steps:
+                            res.n_final_refused += 1
+                            self.log.log("step", **rec, final_text=act.final_text, final_refused=True,
+                                         figures=n_fig, guard="v2")
+                            last_ok_code, repeats_in_row = None, 0   # a resent block must run again
+                            steps.append(_Step(out.text, act, P.open_guard_v2_refusal(n_fig, cfg.guard_v2_min_figures),
+                                               f"step {i}: FINAL refused ({n_fig} charts)"))
+                            continue
+                        res.guard_gave_up = True
                 if cfg.open_guard:  # open mode: no FINAL before enough real work (never at the last step)
                     n_ok, n_fig = sum(exec_ok), len(list(self.sandbox.output_dir.glob("*.json")))
                     if n_ok < cfg.guard_min_ok_steps or n_fig < cfg.guard_min_figures:

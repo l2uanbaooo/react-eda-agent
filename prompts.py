@@ -297,6 +297,24 @@ Báo cáo 7 mục không được viết vì phân tích chưa hoàn tất; khô
 """
 
 
+OPEN_GUARD_V2_REFUSAL = """FINAL refused by the harness: only {n_fig} chart(s) were saved with save_fig; at least {need} are required, and the names listed in `answer` do not count (nothing is saved until save_fig runs).
+Do NOT send your previous code again. Send ONE NEW ```python code block that creates the charts now, on the DataFrame you already loaded, for example:
+```python
+import plotly.express as px
+num = <your_dataframe>.select_dtypes('number')
+fig1 = px.histogram(num, x=num.columns[0], title='Distribution of ' + num.columns[0])
+fig1.update_layout(xaxis_title=num.columns[0], yaxis_title='count')
+save_fig(fig1, 'distribution_1')
+fig2 = px.scatter(num, x=num.columns[0], y=num.columns[1], title=num.columns[0] + ' vs ' + num.columns[1])
+save_fig(fig2, 'scatter_1')
+```
+Choose chart types and columns that support your findings (line for time, bar for groups, histogram/box for distributions, scatter for relationships), with a title and axis titles. After the charts are saved, reply FINAL:."""
+
+
+def open_guard_v2_refusal(n_fig: int, need: int) -> str:
+    return OPEN_GUARD_V2_REFUSAL.format(n_fig=n_fig, need=need)
+
+
 def open_guard_refusal(n_ok: int, need_ok: int, n_fig: int, need_fig: int) -> str:
     return OPEN_GUARD_REFUSAL.format(n_ok=n_ok, need_ok=need_ok, n_fig=n_fig, need_fig=need_fig)
 

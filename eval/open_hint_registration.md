@@ -23,3 +23,16 @@ template guard + (a) mục "CODE ACTIONS" do harness tự dò trong code đã ch
 (c) longitude = kinh độ, latitude = vĩ độ; (d) không dùng "ảnh hưởng/gây ra" giữa các biến. Pha 2 vẫn là một lượt gọi LLM, không thực thi code.
 Kèm theo (không đổi hành vi agent): kiểm tra con số hiểu dấu chấm hàng nghìn và ký hiệu khoa học (hết báo động giả), bỏ chú thích rỗng ở phụ lục, app cảnh báo khi pandas khác bản đã pin.
 Các run đã chấm giữ nguyên prompt cũ. Chạy kiểm tra: chỉ mô tả, không tuyên bố cải thiện.
+
+## Bổ sung: `open_guard_v2` (2026-11-21, trước khi chạy; thiết kế sau khi thấy lỗi)
+
+Lần demo titanic (`report (3)`): agent đọc dữ liệu 1 bước, tự gõ `answer` (khai 4 biểu đồ, "đã bỏ deck", "đã điền tuổi") rồi FINAL, không gọi `save_fig`. `open_guard` cũ thất bại vì khóa lẫn
+với cơ chế chống lặp code (sau khi bị chặn, model gửi lại code cũ và code lặp không được chạy).
+
+Cờ `open_guard_v2` (mặc định OFF; chỉ `app.py` bật, cùng `open_guard_lite`, `error_hint_v2`, `report_writer_v2`):
+- FINAL bị từ chối khi trong thư mục output có < 2 biểu đồ (`guard_v2_min_figures`). Chỉ ngưỡng biểu đồ, không có ngưỡng số bước code.
+- Thông báo từ chối có khung code mẫu tạo biểu đồ bằng `px` + `save_fig` và dặn "đừng gửi lại code cũ".
+- Sau mỗi lần từ chối, harness xóa bộ nhớ "code vừa chạy" của cơ chế chống lặp, nên một khối code gửi lại vẫn được chạy (không còn khóa lẫn).
+- Tối đa 3 lần từ chối (`guard_v2_max_refusals`); sau đó FINAL được chấp nhận và ghi `guard_gave_up = true`: phụ lục HTML và app ghi "không đạt ngưỡng biểu đồ", danh sách CODE ACTIONS ghi 0 biểu đồ. Không để hết 20 bước.
+- FINAL ở bước cuối luôn được chấp nhận.
+Chạy kiểm tra (khi có URL tunnel): titanic, california_housing và 6 dataset chính, seed 42. Chỉ mô tả, không tuyên bố cải thiện; không so trực tiếp với các run cũ.

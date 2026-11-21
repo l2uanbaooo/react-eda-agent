@@ -76,6 +76,9 @@ def test_analyze_upload_end_to_end(tmp_path, monkeypatch):
     llm = PathAwareLLM([
         "```python\ndf = load_data({DATA})\nprint(df.shape)\n```",
         "```python\nanswer = {'key_findings': ['4 rows'], 'cleaning': [], 'figures': []}\nprint(answer)\n```",
+        "FINAL: done",                                   # refused by open_guard_v2: no chart yet
+        "```python\nfig = px.bar(df, x='city', y='sales', title='Sales')\nsave_fig(fig, 'c1')\n"
+        "fig = px.histogram(df, x='sales', title='Sales distribution')\nsave_fig(fig, 'c2')\n```",
         "FINAL: done",
         REPORT,
     ])
@@ -92,7 +95,9 @@ def test_analyze_upload_end_to_end(tmp_path, monkeypatch):
     assert "key_findings" not in llm.calls[-1][1]["content"]
     html = out["html_path"].read_text(encoding="utf-8").split("</head>", 1)[1]
     assert "<h2>1. Tổng quan dataset</h2>" in html and "8. Phụ lục" in html
-    assert len(llm.calls) == 4                         # 3 phase-1 calls + exactly 1 writer call
+    assert len(llm.calls) == 6                         # 5 phase-1 calls (1 FINAL refused) + exactly 1 writer call
+    assert res["phase1"]["open_guard_v2"] is True and res["phase1"]["n_final_refused"] == 1
+    assert res["phase1"]["n_figures"] == 2 and "<figure>" in out["html_path"].read_text(encoding="utf-8")
 
 
 def test_streamlit_page_renders():
@@ -108,7 +113,7 @@ def test_streamlit_page_renders():
 
 
 def test_demo_enables_all_post_hoc_flags_and_checks_pandas():
-    assert APP.DEMO_OVERRIDES == {"open_guard_lite": True, "open_guard": False, "error_hint_v2": True,
+    assert APP.DEMO_OVERRIDES == {"open_guard_lite": True, "open_guard": False, "error_hint_v2": True, "open_guard_v2": True,
                                   "report_writer_v2": True}
     import pandas as pd
     assert pd.__version__ == APP.PINNED_PANDAS
