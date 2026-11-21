@@ -496,6 +496,143 @@ def render_judge_md(doc: dict) -> str:
 
 
 # ----------------------------------------------------------------------------
+# Open mode: the agent wrote the report (open_mode.py); wrap it for the demo
+# ----------------------------------------------------------------------------
+_INLINE = [(re.compile(r"`([^`]+)`"), r"<code>\1</code>"), (re.compile(r"\*\*([^*]+)\*\*"), r"<b>\1</b>"),
+           (re.compile(r"(?<![*\w])\*([^*\n]+)\*(?![*\w])"), r"<i>\1</i>")]
+
+
+def _inline(text: str) -> str:
+    s = html.escape(text, quote=False)
+    for rx, rep in _INLINE:
+        s = rx.sub(rep, s)
+    return s
+
+
+def md_to_html(md: str) -> str:
+    """Minimal Markdown (headings, paragraphs, lists, pipe tables, bold, italic, code)."""
+    out, para, lst, tbl = [], [], None, []
+
+    def flush():
+        nonlocal para, lst, tbl
+        if para:
+            out.append("<p>" + " ".join(_inline(x) for x in para) + "</p>")
+        if lst:
+            tag, items = lst
+            out.append(f"<{tag}>" + "".join(f"<li>{_inline(i)}</li>" for i in items) + f"</{tag}>")
+        if tbl:
+            rows = [[c.strip() for c in r.strip().strip("|").split("|")] for r in tbl
+                    if not re.match(r"^\s*\|?\s*:?-{2,}", r)]
+            head, body = rows[0], rows[1:]
+            out.append("<table><thead><tr>" + "".join(f"<th>{_inline(c)}</th>" for c in head) + "</tr></thead><tbody>"
+                       + "".join("<tr>" + "".join(f"<td>{_inline(c)}</td>" for c in r) + "</tr>" for r in body)
+                       + "</tbody></table>")
+        para, lst, tbl = [], None, []
+
+    for line in md.splitlines():
+        s = line.strip()
+        h = re.match(r"^(#{1,6})\s+(.*)$", s)
+        ul = re.match(r"^[-*+]\s+(.*)$", s)
+        ol = re.match(r"^\d+[.)]\s+(.*)$", s)
+        if not s:
+            flush()
+        elif h:
+            flush()
+            n = len(h.group(1))                                 # "## 1. ..." -> <h2>, like the appendix heading
+            out.append(f"<h{n}>{_inline(h.group(2))}</h{n}>")
+        elif s.startswith("|"):
+            if para or lst:
+                flush()
+            tbl.append(s)
+        elif ul or ol:
+            tag = "ul" if ul else "ol"
+            if para or tbl or (lst and lst[0] != tag):
+                flush()
+            lst = lst or (tag, [])
+            lst[1].append((ul or ol).group(1))
+        elif lst and line.startswith((" ", "\t")):
+            lst[1][-1] += " " + s
+        else:
+            if lst or tbl:
+                flush()
+            para.append(s)
+    flush()
+    return "\n".join(out)
+
+
+def _split_before_section(md: str, n: int) -> tuple[str, str]:
+    """(text before the '## n.' heading, rest); ('md', '') when the heading is missing."""
+    m = re.search(rf"^##\s*{n}\.", md, re.M)
+    return (md[:m.start()], md[m.start():]) if m else (md, "")
+
+
+def open_judge_md(report_md: str, figures: list[tuple[str, dict]]) -> str:
+    """Judge input: the agent's report text + one CHART card per saved figure (end of section 6)."""
+    cards = "\n\n".join(chart_card(f, _fig_title(f, name)) for name, f in figures)
+    if not cards:
+        return report_md
+    before7, rest = _split_before_section(report_md, 7)
+    if not rest and not re.search(r"^##\s*6\.", report_md, re.M):
+        return report_md.rstrip() + "\n\n" + cards + "\n"
+    return before7.rstrip() + "\n\n" + cards + "\n\n" + rest
+
+
+def build_open_report(run_dir: Path, name: str, dataset: str, datasets_dir: Path, out_root: Path) -> Path:
+    run_dir = Path(run_dir)
+    odir = run_dir / "open" / name
+    res = json.loads((odir / "open_result.json").read_text(encoding="utf-8"))
+    report_md = (odir / "report_agent.md").read_text(encoding="utf-8")
+    figures = agent_figures(run_dir, name)
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    out = Path(out_root) / run_dir.name / name
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "report_judge.md").write_text(open_judge_md(report_md, figures), encoding="utf-8", newline="\n")
+
+    counter = [0]
+    figs_html = "".join(_html_block(chart(f, _fig_title(f, n), "agent", name), counter) for n, f in figures)
+    before7, rest = _split_before_section(report_md, 7)
+    body = md_to_html(before7) + figs_html + md_to_html(rest)
+    # appendix: how the report was made + the deterministic profile of the file (not given to the judges)
+    p1, p2, g = res["phase1"], res["phase2"] or {}, res.get("grounding") or {}
+    exp = manifest.get("experiment", {})
+    meta = table(["Mục", "Giá trị"], [
+        ["Run", f"{run_dir.name} (model {manifest.get('model')}, temperature {exp.get('temperature')}, seed {exp.get('seed')}, "
+                f"profiling {exp.get('profiling')}, reflexion {exp.get('reflexion')}, commit "
+                f"{((manifest.get('git') or {}).get('commit') or '')[:7]})"],
+        ["Pha 1 (EDA, chạy code)", f"{p1['status']}; {p1['steps']}/{p1['max_steps']} bước; {p1['n_exec']} lần chạy code, "
+                                   f"{p1['n_exec_errors']} lỗi; {_num(p1['duration_s'])} s"],
+        ["Pha 2 (viết báo cáo)", f"{p2.get('note', '')} {p2.get('completion_tokens')} token sinh ra; "
+                                 f"mục thiếu: {p2.get('sections_missing') or 'không'}"],
+        ["Kiểm tra con số (không dùng LLM)", f"{g.get('ungrounded')}/{g.get('numbers')} con số không tìm thấy trong output "
+                                             f"của code: {', '.join(g.get('ungrounded_tokens') or []) or '-'}"]])
+    sec: list[list[dict]] = [[] for _ in SECTIONS]
+    try:
+        frames, sheets = load_frames(Path(datasets_dir) / dataset)
+        _deterministic_sections(sec, frames, sheets)
+    except DataLoadError as e:
+        sec[0].append(p(f"Không đọc được tệp: {e}"))
+    auto = "".join(f"<h4>{html.escape(SECTIONS[i])} (tự động)</h4>"
+                   + "".join(_html_block(b, counter) for b in sec[i] if b["kind"] != "chart")
+                   for i in (1, 2, 3, 4) if sec[i])
+    from plotly.offline import get_plotlyjs
+    js = f"<script type='text/javascript'>{get_plotlyjs()}</script>" if counter[0] else ""
+    page = (f"<!DOCTYPE html><html lang='vi'><head><meta charset='utf-8'><title>Báo cáo EDA: {html.escape(dataset)}"
+            f"</title><style>{CSS}</style>{js}</head><body>"
+            f"<h1>Báo cáo phân tích khám phá dữ liệu: {html.escape(dataset)}</h1>"
+            "<p class='src'>Mục 1–7 do agent viết (chế độ mở: agent chỉ nhận tệp dữ liệu). Biểu đồ do agent tạo. "
+            "Mục 8 (phụ lục) gồm thông tin chạy và hồ sơ dữ liệu tính tự động, không phải do agent viết.</p>"
+            f"{body}<h2>{html.escape(SECTIONS[7])}</h2>{_html_block(meta, counter)}{auto}</body></html>")
+    (out / "report.html").write_text(page, encoding="utf-8")
+    info = {"dataset": dataset, "run_id": run_dir.name, "mode": "open", "n_charts": {"agent": len(figures)},
+            "phase2": PHASE2_NOTE_VI, "grounding": {k: g.get(k) for k in ("numbers", "ungrounded")}}
+    (out / "report.json").write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return out
+
+
+PHASE2_NOTE_VI = "Pha 2 là MỘT lượt gọi LLM duy nhất, không thực thi code."
+
+
+# ----------------------------------------------------------------------------
 # Entry points
 # ----------------------------------------------------------------------------
 def tasks_by_dataset(tasks_file: Path = TASKS_FILE) -> dict[str, list[dict]]:

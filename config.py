@@ -81,6 +81,11 @@ class Config:
     guard_resample_temperature: float = 0.7
     guard_resample_seed_offset: int = 1000
 
+    # ---- Open mode (GD7): only a file is given; phase 1 EDA loop, phase 2 one writer call ----
+    open_max_steps: int = 20               # phase 1 step limit (task runs keep max_steps)
+    writer_num_predict: int = 3072         # phase 2 reply budget (tokens)
+    writer_chars_per_token: float = 2.5    # conservative: phase 2 input must fit num_ctx - writer_num_predict
+
     # ---- Eval runner (GD5) ----
     eval_outage_wait_s: float = 60.0       # after an LLM outage: wait, then health-check
     eval_outage_checks: int = 5            # this many times before stopping the run (resume later)

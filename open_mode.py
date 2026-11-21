@@ -1,0 +1,287 @@
+"""Open mode (GD7): only a data file is given; the agent does the EDA and writes the report.
+
+Phase 1  the normal ReAct loop (agent.run_spec) with the fixed EDA task of
+         prompts.OPEN_EDA_QUESTION, max cfg.open_max_steps steps; code runs in the
+         sandbox, charts are saved with save_fig.
+Phase 2  exactly ONE LLM call (same model), NO code execution: the model writes
+         the Vietnamese report (7 template sections) from the profile, the output
+         of every successful phase-1 step, its `answer` and its chart list.
+
+After phase 2 a deterministic check (no LLM) lists the numbers of the report
+that do not appear in what the agent's code printed (possible S1 errors).
+
+Usage (from the project root):
+    .venv\\Scripts\\python.exe open_mode.py --run-id open-full-s42 --file synthetic/sales.csv [--file ...]
+
+Files: runs/<run_id>/{manifest.json, logs/<name>.jsonl, outputs/<name>/,
+open/<name>/report_agent.md, open/<name>/writer_messages.json, open/<name>/open_result.json}
+and the wrapped report runs/_reports/<run_id>/<name>/ (report.py).
+"""
+from __future__ import annotations
+
+import argparse
+import bisect
+import json
+import re
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+for _p in (ROOT, ROOT / "eval"):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+
+import prompts as P  # noqa: E402
+from agent import TaskSpec, run_spec  # noqa: E402
+from config import load_config  # noqa: E402
+from data import profile_file  # noqa: E402
+from llm import LLMError, OllamaClient  # noqa: E402
+from sandbox.base import truncate_middle  # noqa: E402
+
+SECTION_RE = re.compile(r"^##\s*([1-7])\.", re.M)
+NUMBER_RE = re.compile(r"(?<![\w.])-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?!\w|\.\d)")
+PHASE2_NOTE = "Pha 2 là MỘT lượt gọi LLM duy nhất, không thực thi code."
+
+
+def slug(dataset: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]+", "_", dataset)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+# ----------------------------------------------------------------------------
+# Phase 1 output -> writer input
+# ----------------------------------------------------------------------------
+def successful_steps(log_path: Path) -> list[dict]:
+    """Code and printed output of every phase-1 step whose code ran without error."""
+    out = []
+    for line in Path(log_path).read_text(encoding="utf-8").splitlines():
+        e = json.loads(line)
+        if e.get("event") == "step" and (e.get("exec") or {}).get("ok"):
+            out.append({"step": e["step"], "code": e.get("code") or "", "stdout": e.get("stdout") or ""})
+    return out
+
+
+def saved_figures(out_dir: Path) -> list[tuple[str, dict]]:
+    if not Path(out_dir).is_dir():
+        return []
+    return [(f.stem, json.loads(f.read_text(encoding="utf-8"))) for f in sorted(Path(out_dir).glob("*.json"))]
+
+
+def format_steps(steps: list[dict], budget: int) -> tuple[str, bool]:
+    """Every step gets an equal share of the budget; code takes at most 40% of it."""
+    if not steps:
+        return "(no successful code step)", False
+    overhead = 130                       # header + up to two "[... truncated]" markers + separator, per step
+    share = max(200, (budget - overhead * len(steps)) // len(steps))
+    parts, cut = [], False
+    for s in steps:
+        code = truncate_middle(s["code"].strip(), int(share * 0.4))
+        out = s["stdout"].strip() or "(no output)"
+        out_t = truncate_middle(out, max(100, share - len(code)))
+        cut |= out_t != out or code != s["code"].strip()
+        parts.append(f"[step {s['step']}] CODE:\n{code}\nOUTPUT:\n{out_t}")
+    text = "\n\n".join(parts)
+    if len(text) > budget:               # many steps: the 200-char floor can still overflow
+        text, cut = truncate_middle(text, max(0, budget - 60)), True
+    return text, cut
+
+
+def writer_input_budget(cfg) -> int:
+    """Characters available for the whole phase-2 prompt."""
+    return int((cfg.num_ctx - cfg.writer_num_predict - 200) * cfg.writer_chars_per_token)
+
+
+def build_writer_messages(cfg, file_label: str, profile: str, steps: list[dict], answer, answer_found: bool,
+                          figures: list[tuple[str, dict]]) -> tuple[list[dict], dict]:
+    from report import chart_card, _fig_title
+    fixed = sum(len(m["content"]) for m in P.report_writer_messages("", "", "", "", ""))
+    room = writer_input_budget(cfg) - fixed - len(file_label)
+    prof = truncate_middle(profile, min(3000, room // 4))
+    ans = json.dumps(answer, ensure_ascii=False, default=str) if answer_found else "(not set)"
+    ans = truncate_middle(ans, 1500)
+    charts = "\n".join(chart_card(f, _fig_title(f, name)) for name, f in figures) or "(no chart was saved)"
+    charts = truncate_middle(charts, 1200)
+    steps_text, cut = format_steps(steps, room - len(prof) - len(ans) - len(charts))
+    msgs = P.report_writer_messages(file_label, prof, steps_text, ans, charts)
+    info = {"prompt_chars": sum(len(m["content"]) for m in msgs), "budget_chars": writer_input_budget(cfg),
+            "steps_included": len(steps), "steps_shortened": cut, "profile_shortened": prof != profile}
+    return msgs, info
+
+
+def clean_report(text: str) -> str:
+    """Remove a ```markdown fence around the whole reply, nothing else."""
+    t = text.strip()
+    m = re.match(r"^```(?:markdown|md)?\s*\n(.*)\n```\s*$", t, re.S)
+    return (m.group(1) if m else t).strip() + "\n"
+
+
+# ----------------------------------------------------------------------------
+# Grounding check (deterministic): numbers of the report vs what the code printed
+# ----------------------------------------------------------------------------
+def _numbers(text: str) -> list[tuple[str, float, int, bool]]:
+    """(token, value, decimals, followed by %) for every number token."""
+    text = text.replace("−", "-")
+    out = []
+    for m in NUMBER_RE.finditer(text):
+        tok = m.group(0)
+        dec = len(tok.split(".")[1]) if "." in tok else 0
+        pct = text[m.end():m.end() + 2].lstrip().startswith("%")
+        out.append((tok, float(tok.replace(",", "")), dec, pct))
+    return out
+
+
+def grounding(report_md: str, source_text: str) -> dict:
+    """A report number is grounded when a printed number equals it after rounding to the
+    report's decimals (a percentage may also match a printed proportion x 100)."""
+    src = sorted({v for _, v, _, _ in _numbers(source_text)})
+
+    def near(x: float, tol: float) -> bool:
+        i = bisect.bisect_left(src, x - tol)
+        return i < len(src) and src[i] <= x + tol
+
+    body = "\n".join(line for line in report_md.splitlines() if not line.lstrip().startswith("#"))
+    nums = _numbers(body)
+    ungrounded = []
+    for tok, v, dec, pct in nums:
+        tol = 0.5 * 10 ** -dec + 1e-9
+        if near(v, tol) or near(-v, tol) or (pct and near(v / 100, tol / 100)):
+            continue
+        ungrounded.append(tok + ("%" if pct else ""))
+    return {"numbers": len(nums), "ungrounded": len(ungrounded), "ungrounded_tokens": ungrounded[:60],
+            "method": "number tokens outside headings vs numbers printed by phase-1 code, the profile and `answer`; "
+                      "match after rounding to the report's decimals"}
+
+
+# ----------------------------------------------------------------------------
+# One dataset
+# ----------------------------------------------------------------------------
+def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None) -> dict:
+    """Run both phases on datasets_dir/data_rel. Returns the open_result dict (also written to disk)."""
+    run_dir = Path(run_dir)
+    name = name or slug(data_rel)
+    ocfg = cfg.replace(max_steps=cfg.open_max_steps)
+    spec = TaskSpec(name, P.OPEN_EDA_QUESTION, data_rel, P.OPEN_ANSWER_FORMAT, P.OPEN_EXTRA)
+    t0 = time.perf_counter()
+    res, log_path, out_dir = run_spec(ocfg, llm, spec, run_dir)
+    phase1 = {"status": res.status, "steps": res.steps, "max_steps": ocfg.max_steps, "n_exec": res.n_exec,
+              "n_exec_errors": res.n_exec_errors, "n_repeated_code": res.n_repeated_code,
+              "answer_found": res.answer_found, "answer": res.answer, "final_text": res.final_text,
+              "llm_tokens": res.llm_tokens, "duration_s": res.duration_s, "agent_error": res.error}
+    odir = run_dir / "open" / name
+    odir.mkdir(parents=True, exist_ok=True)
+    result = {"name": name, "dataset": data_rel, "run_id": run_dir.name, "model": cfg.model,
+              "phase1": phase1, "phase2": None, "grounding": None, "finished_at": None,
+              "log": str(log_path.relative_to(run_dir)), "outputs": str(out_dir.relative_to(run_dir))}
+    if res.status == "llm_error":                              # infrastructure: nothing to write from
+        result["phase2"] = {"skipped": "phase 1 ended with an LLM outage"}
+    else:
+        profile = profile_file(Path(cfg.datasets_dir) / data_rel, max_chars=cfg.profile_max_chars) \
+            if cfg.profiling else "(profiling disabled)"
+        steps = successful_steps(log_path)
+        figures = saved_figures(out_dir)
+        msgs, info = build_writer_messages(cfg, Path(data_rel).name, profile, steps, res.answer,
+                                           res.answer_found, figures)
+        (odir / "writer_messages.json").write_text(json.dumps(msgs, ensure_ascii=False, indent=1) + "\n",
+                                                   encoding="utf-8")
+        phase2 = {"llm_calls": 1, "code_executed": False, "note": PHASE2_NOTE, **info,
+                  "num_predict": cfg.writer_num_predict, "num_ctx": cfg.num_ctx}
+        try:
+            out = llm.chat(msgs, num_predict=cfg.writer_num_predict)
+        except LLMError as e:
+            phase2.update(status="llm_error", error=str(e))
+        else:
+            report_md = clean_report(out.text)
+            (odir / "report_agent.md").write_text(report_md, encoding="utf-8", newline="\n")
+            sections = sorted({int(n) for n in SECTION_RE.findall(report_md)})
+            used = (out.prompt_tokens or 0) + (out.completion_tokens or 0)
+            phase2.update(status="ok", duration_s=out.duration_s, attempts=out.attempts,
+                          prompt_tokens=out.prompt_tokens, completion_tokens=out.completion_tokens,
+                          done_reason=out.done_reason, reply_truncated=out.done_reason == "length",
+                          context_full=used >= cfg.num_ctx, sections_found=sections,
+                          sections_missing=[n for n in range(1, 8) if n not in sections], report_chars=len(report_md))
+            source = "\n".join([profile, json.dumps(res.answer, ensure_ascii=False, default=str)]
+                               + [s["stdout"] for s in steps])
+            result["grounding"] = grounding(report_md, source)
+        result["phase2"] = phase2
+        with open(log_path, "a", encoding="utf-8", newline="\n") as f:   # phase 2 in the same task log
+            f.write(json.dumps({"ts": _now(), "event": "phase2", **{k: v for k, v in phase2.items()}},
+                               ensure_ascii=False, default=str) + "\n")
+    result["total_duration_s"] = round(time.perf_counter() - t0, 1)
+    result["finished_at"] = _now()
+    (odir / "open_result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2, default=str) + "\n",
+                                           encoding="utf-8")
+    return result
+
+
+# ----------------------------------------------------------------------------
+# Run folder
+# ----------------------------------------------------------------------------
+def prepare_manifest(run_dir: Path, cfg) -> dict:
+    from run_eval import eda_env, git_info
+    path = run_dir / "manifest.json"
+    session = {"at": _now(), "git": git_info(), "env": eda_env()}
+    if path.exists():
+        man = json.loads(path.read_text(encoding="utf-8"))
+        if man.get("experiment_hash") != cfg.experiment_hash():
+            raise SystemExit(f"{run_dir.name}: existing manifest has a different experiment; use a new --run-id")
+        man.setdefault("sessions", []).append(session)
+    else:
+        run_dir.mkdir(parents=True, exist_ok=True)
+        man = {"run_id": run_dir.name, "mode": "open", "created": _now(), "experiment": cfg.experiment_dict(),
+               "experiment_hash": cfg.experiment_hash(), "model": cfg.model, "sandbox": cfg.sandbox_mode,
+               "git": session["git"], "sessions": [session],
+               "phase2": PHASE2_NOTE + " Prompt: prompts.REPORT_WRITER_TEMPLATE."}
+    path.write_text(json.dumps(man, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return man
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Open mode: the agent analyses a file and writes the report")
+    ap.add_argument("--run-id", required=True)
+    ap.add_argument("--file", action="append", required=True, help="data file relative to datasets/ (repeatable)")
+    ap.add_argument("--force", action="store_true", help="redo datasets that already have a result")
+    ap.add_argument("--no-report", action="store_true", help="do not build the HTML report")
+    args = ap.parse_args(argv)
+    cfg = load_config()
+    llm = OllamaClient(cfg)
+    health = llm.health(warmup=False)
+    if not health.get("ok"):
+        print(f"LLM not ready: {health.get('error')}", file=sys.stderr)
+        return 3
+    run_dir = Path(cfg.runs_dir) / args.run_id
+    prepare_manifest(run_dir, cfg)
+    failed = 0
+    for data_rel in args.file:
+        name = slug(data_rel)
+        done = run_dir / "open" / name / "open_result.json"
+        if done.exists() and not args.force:
+            prev = json.loads(done.read_text(encoding="utf-8"))
+            if (prev.get("phase2") or {}).get("status") == "ok":
+                print(f"{name}: already done, skipped")
+                continue
+        r = run_open(cfg, llm, data_rel, run_dir, name)
+        p1, p2, g = r["phase1"], r["phase2"] or {}, r["grounding"] or {}
+        print(f"{name}: phase1 {p1['status']} steps={p1['steps']} exec={p1['n_exec']} errors={p1['n_exec_errors']} | "
+              f"phase2 {p2.get('status', p2.get('skipped'))} sections_missing={p2.get('sections_missing')} "
+              f"truncated={p2.get('reply_truncated')} | numbers={g.get('numbers')} ungrounded={g.get('ungrounded')} "
+              f"| {r['total_duration_s']}s")
+        if p2.get("status") != "ok":
+            failed += 1
+            if p1["status"] == "llm_error" or p2.get("status") == "llm_error":
+                print("LLM outage: stopping; rerun the same command to resume", file=sys.stderr)
+                return 4
+            continue
+        if not args.no_report:
+            import report
+            print("  report:", report.build_open_report(run_dir, name, data_rel, Path(cfg.datasets_dir),
+                                                        Path(cfg.runs_dir) / "_reports"))
+    return 0 if not failed else 5
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
