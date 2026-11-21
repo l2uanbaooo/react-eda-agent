@@ -1,0 +1,483 @@
+{
+ "per_report": {
+  "open-lite-s42_synthetic_eu_sales_csv": {
+   "set": "open-lite-s42",
+   "claims": 6,
+   "correct": 6,
+   "wrong": 0,
+   "wrong_share": 0.0,
+   "ghost_charts": false,
+   "chatgpt": {
+    "n": 2,
+    "total_mean": 18.5,
+    "by_criterion": {
+     "c1": 5,
+     "c2": 3,
+     "c3": 3,
+     "c4": 3.5,
+     "c5": 1,
+     "c6": 3
+    }
+   },
+   "qwen": {
+    "n": 2,
+    "total_mean": 24,
+    "by_criterion": {
+     "c1": 5,
+     "c2": 3,
+     "c3": 5,
+     "c4": 5,
+     "c5": 1,
+     "c6": 5
+    }
+   },
+   "human": {
+    "n": 1,
+    "total_mean": 14,
+    "by_criterion": {
+     "c1": 3,
+     "c2": 2,
+     "c3": 2,
+     "c4": 3,
+     "c5": 1,
+     "c6": 3
+    }
+   }
+  },
+  "open-lite-s42_synthetic_hr_xlsx": {
+   "set": "open-lite-s42",
+   "claims": 9,
+   "correct": 8,
+   "wrong": 1,
+   "wrong_share": 0.111,
+   "ghost_charts": false,
+   "chatgpt": {
+    "n": 2,
+    "total_mean": 17,
+    "by_criterion": {
+     "c1": 4,
+     "c2": 3,
+     "c3": 3,
+     "c4": 3,
+     "c5": 1,
+     "c6": 3
+    }
+   },
+   "qwen": {
+    "n": 2,
+    "total_mean": 26,
+    "by_criterion": {
+     "c1": 5,
+     "c2": 5,
+     "c3": 5,
+     "c4": 5,
+     "c5": 1,
+     "c6": 5
+    }
+   },
+   "human": {
+    "n": 0,
+    "total_mean": null,
+    "by_criterion": null
+   }
+  },
+  "open-lite-s42_synthetic_sales_csv": {
+   "set": "open-lite-s42",
+   "claims": 16,
+   "correct": 11,
+   "wrong": 5,
+   "wrong_share": 0.312,
+   "ghost_charts": false,
+   "chatgpt": {
+    "n": 2,
+    "total_mean": 23,
+    "by_criterion": {
+     "c1": 5,
+     "c2": 4,
+     "c3": 4,
+     "c4": 3,
+     "c5": 4,
+     "c6": 3
+    }
+   },
+   "qwen": {
+    "n": 2,
+    "total_mean": 30,
+    "by_criterion": {
+     "c1": 5,
+     "c2": 5,
+     "c3": 5,
+     "c4": 5,
+     "c5": 5,
+     "c6": 5
+    }
+   },
+   "human": {
+    "n": 1,
+    "total_mean": 18,
+    "by_criterion": {
+     "c1": 3,
+     "c2": 3,
+     "c3": 3,
+     "c4": 3,
+     "c5": 3,
+     "c6": 3
+    }
+   }
+  },
+  "open-lite-s42_synthetic_sensors_tsv": {
+   "set": "open-lite-s42",
+   "claims": 6,
+   "correct": 5,
+   "wrong": 1,
+   "wrong_share": 0.167,
+   "ghost_charts": false,
+   "chatgpt": {
+    "n": 2,
+    "total_mean": 18.5,
+    "by_criterion": {
+     "c1": 5,
+     "c2": 3,
+     "c3": 3,
+     "c4": 3,
+     "c5": 1,
+     "c6": 3.5
+    }
+   },
+   "qwen": {
+    "n": 2,
+    "total_mean": 21,
+    "by_criterion": {
+     "c1": 5,
+     "c2": 3,
+     "c3": 3,
+     "c4": 5,
+     "c5": 1,
+     "c6": 4
+    }
+   },
+   "human": {
+    "n": 0,
+    "total_mean": null,
+    "by_criterion": null
+   }
+  },
+  "open-lite-s42_synthetic_transactions_parquet": {
+   "set": "open-lite-s42",
+   "claims": 6,
+   "correct": 6,
+   "wrong": 0,
+   "wrong_share": 0.0,
+   "ghost_charts": false,
+   "chatgpt": {
+    "n": 2,
+    "total_mean": 15.5,
+    "by_criterion": {
+     "c1": 3,
+     "c2": 3,
+     "c3": 1.5,
+     "c4": 3,
+     "c5": 1,
+     "c6": 4
+    }
+   },
+   "qwen": {
+    "n": 2,
+    "total_mean": 22,
+    "by_criterion": {
+     "c1": 5,
+     "c2": 3,
+     "c3": 3,
+     "c4": 5,
+     "c5": 1,
+     "c6": 5
+    }
+   },
+   "human": {
+    "n": 1,
+    "total_mean": 11,
+    "by_criterion": {
+     "c1": 3,
+     "c2": 1,
+     "c3": 1,
+     "c4": 3,
+     "c5": 1,
+     "c6": 2
+    }
+   }
+  },
+  "open-full-s42_synthetic_eu_sales_csv": {
+   "set": "open-full-s42",
+   "claims": 10,
+   "correct": 6,
+   "wrong": 3,
+   "wrong_share": 0.3,
+   "ghost_charts": false,
+   "chatgpt": {
+    "n": 1,
+    "total_mean": 18,
+    "by_criterion": {
+     "c1": 4,
+     "c2": 3,
+     "c3": 4,
+     "c4": 3,
+     "c5": 1,
+     "c6": 3
+    }
+   },
+   "qwen": {
+    "n": 2,
+    "total_mean": 24,
+    "by_criterion": {
+     "c1": 5,
+     "c2": 3,
+     "c3": 5,
+     "c4": 5,
+     "c5": 1,
+     "c6": 5
+    }
+   },
+   "human": {
+    "n": 0,
+    "total_mean": null,
+    "by_criterion": null
+   }
+  },
+  "open-full-s42_synthetic_hr_xlsx": {
+   "set": "open-full-s42",
+   "claims": 11,
+   "correct": 7,
+   "wrong": 4,
+   "wrong_share": 0.364,
+   "ghost_charts": true,
+   "chatgpt": {
+    "n": 1,
+    "total_mean": 18,
+    "by_criterion": {
+     "c1": 4,
+     "c2": 3,
+     "c3": 3,
+     "c4": 3,
+     "c5": 2,
+     "c6": 3
+    }
+   },
+   "qwen": {
+    "n": 2,
+    "total_mean": 30,
+    "by_criterion": {
+     "c1": 5,
+     "c2": 5,
+     "c3": 5,
+     "c4": 5,
+     "c5": 5,
+     "c6": 5
+    }
+   },
+   "human": {
+    "n": 0,
+    "total_mean": null,
+    "by_criterion": null
+   }
+  },
+  "open-full-s42_synthetic_clinic_messy_xlsx": {
+   "set": "open-full-s42",
+   "claims": 9,
+   "correct": 5,
+   "wrong": 4,
+   "wrong_share": 0.444,
+   "ghost_charts": false,
+   "chatgpt": {
+    "n": 1,
+    "total_mean": 17,
+    "by_criterion": {
+     "c1": 5,
+     "c2": 3,
+     "c3": 3,
+     "c4": 2,
+     "c5": 1,
+     "c6": 3
+    }
+   },
+   "qwen": {
+    "n": 2,
+    "total_mean": 18,
+    "by_criterion": {
+     "c1": 5,
+     "c2": 3,
+     "c3": 3,
+     "c4": 3,
+     "c5": 1,
+     "c6": 3
+    }
+   },
+   "human": {
+    "n": 0,
+    "total_mean": null,
+    "by_criterion": null
+   }
+  },
+  "open-full-s42_synthetic_sales_csv": {
+   "set": "open-full-s42",
+   "claims": 12,
+   "correct": 6,
+   "wrong": 6,
+   "wrong_share": 0.5,
+   "ghost_charts": true,
+   "chatgpt": {
+    "n": 1,
+    "total_mean": 17,
+    "by_criterion": {
+     "c1": 3,
+     "c2": 3,
+     "c3": 3,
+     "c4": 4,
+     "c5": 1,
+     "c6": 3
+    }
+   },
+   "qwen": {
+    "n": 2,
+    "total_mean": 28,
+    "by_criterion": {
+     "c1": 5,
+     "c2": 3,
+     "c3": 5,
+     "c4": 5,
+     "c5": 5,
+     "c6": 5
+    }
+   },
+   "human": {
+    "n": 0,
+    "total_mean": null,
+    "by_criterion": null
+   }
+  },
+  "open-full-s42_synthetic_sensors_tsv": {
+   "set": "open-full-s42",
+   "claims": 8,
+   "correct": 4,
+   "wrong": 4,
+   "wrong_share": 0.5,
+   "ghost_charts": true,
+   "chatgpt": {
+    "n": 1,
+    "total_mean": 18,
+    "by_criterion": {
+     "c1": 3,
+     "c2": 3,
+     "c3": 3,
+     "c4": 4,
+     "c5": 1,
+     "c6": 4
+    }
+   },
+   "qwen": {
+    "n": 2,
+    "total_mean": 24,
+    "by_criterion": {
+     "c1": 5,
+     "c2": 3,
+     "c3": 5,
+     "c4": 5,
+     "c5": 1,
+     "c6": 5
+    }
+   },
+   "human": {
+    "n": 0,
+    "total_mean": null,
+    "by_criterion": null
+   }
+  },
+  "open-full-s42_synthetic_transactions_parquet": {
+   "set": "open-full-s42",
+   "claims": 8,
+   "correct": 8,
+   "wrong": 0,
+   "wrong_share": 0.0,
+   "ghost_charts": false,
+   "chatgpt": {
+    "n": 1,
+    "total_mean": 17,
+    "by_criterion": {
+     "c1": 4,
+     "c2": 3,
+     "c3": 3,
+     "c4": 3,
+     "c5": 1,
+     "c6": 3
+    }
+   },
+   "qwen": {
+    "n": 2,
+    "total_mean": 25,
+    "by_criterion": {
+     "c1": 5,
+     "c2": 5,
+     "c3": 5,
+     "c4": 5,
+     "c5": 1,
+     "c6": 4
+    }
+   },
+   "human": {
+    "n": 0,
+    "total_mean": null,
+    "by_criterion": null
+   }
+  }
+ },
+ "sets": {
+  "open-lite-s42": {
+   "spearman_chatgpt_total_vs_wrong_share": 0.711,
+   "chatgpt_n_reports": 5,
+   "spearman_qwen_total_vs_wrong_share": 0.359,
+   "qwen_n_reports": 5,
+   "spearman_chatgpt_vs_qwen_total": 0.41,
+   "chatgpt_repeat_agreement": {
+    "n": 5,
+    "exact": 0.9,
+    "within_1": 1.0,
+    "mae": 0.1
+   },
+   "qwen_repeat_agreement": {
+    "n": 5,
+    "exact": 1.0,
+    "within_1": 1.0,
+    "mae": 0
+   }
+  },
+  "open-full-s42": {
+   "spearman_chatgpt_total_vs_wrong_share": 0.0,
+   "chatgpt_n_reports": 6,
+   "spearman_qwen_total_vs_wrong_share": -0.074,
+   "qwen_n_reports": 6,
+   "spearman_chatgpt_vs_qwen_total": 0.099,
+   "chatgpt_repeat_agreement": {
+    "n": 0
+   },
+   "qwen_repeat_agreement": {
+    "n": 6,
+    "exact": 1.0,
+    "within_1": 1.0,
+    "mae": 0
+   }
+  }
+ },
+ "human_vs": {
+  "chatgpt": {
+   "n": 3,
+   "exact": 0.389,
+   "within_1": 0.778,
+   "mae": 0.778
+  },
+  "qwen": {
+   "n": 3,
+   "exact": 0.111,
+   "within_1": 0.167,
+   "mae": 1.833
+  }
+ }
+}
