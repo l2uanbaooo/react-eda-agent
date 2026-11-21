@@ -31,7 +31,7 @@ from config import PROJECT_ROOT, load_config
 from data import profile_file
 from llm import LLMError, OllamaClient
 from sandbox import create_sandbox
-from sandbox.base import ExecResult, format_observation, short_traceback
+from sandbox.base import ExecResult, short_traceback
 from sandbox.tool import make_python_repl_tool
 
 _CODE_RE = re.compile(r"```[ \t]*(?:python3?|py)?[ \t]*\r?\n(.*?)```", re.S | re.I)
