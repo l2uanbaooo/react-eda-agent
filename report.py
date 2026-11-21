@@ -88,7 +88,10 @@ def _num(v, digits: int = 4, limit: int = 40) -> str:
     if isinstance(v, (int, np.integer)):
         return str(int(v))
     if isinstance(v, (float, np.floating)):
-        return f"{float(v):.{digits}g}"
+        f = float(v)
+        if abs(f) >= 10 ** digits and abs(f) < 1e15:        # counts and big values: no scientific notation
+            return f"{f:.0f}"
+        return f"{f:.{digits}g}"
     s = str(v)
     return s if len(s) <= limit else s[:limit - 3] + "..."
 
@@ -538,7 +541,7 @@ def md_to_html(md: str) -> str:
             flush()
         elif h:
             flush()
-            n = len(h.group(1))                                 # "## 1. ..." -> <h2>, like the appendix heading
+            n = max(2, len(h.group(1)))                               # "## 1. ..." -> <h2>, like the appendix heading
             out.append(f"<h{n}>{_inline(h.group(2))}</h{n}>")
         elif s.startswith("|"):
             if para or lst:
@@ -601,16 +604,18 @@ def build_open_report(run_dir: Path, name: str, dataset: str, datasets_dir: Path
                 f"{((manifest.get('git') or {}).get('commit') or '')[:7]})"],
         ["Pha 1 (EDA, chạy code)", f"{p1['status']}; {p1['steps']}/{p1['max_steps']} bước; {p1['n_exec']} lần chạy code, "
                                    f"{p1['n_exec_errors']} lỗi; {_num(p1['duration_s'])} s"],
-        ["Pha 2 (viết báo cáo)", f"{p2.get('note', '')} {p2.get('completion_tokens')} token sinh ra; "
-                                 f"mục thiếu: {p2.get('sections_missing') or 'không'}"],
+        ["Pha 2 (viết báo cáo)", (f"{PHASE2_NOTE_VI} {p2.get('completion_tokens')} token sinh ra; mục thiếu: "
+                                  f"{p2.get('sections_missing') or 'không'}") if p2.get("status") == "ok" else
+                                 "không chạy: pha 1 không kết thúc bằng FINAL nên không viết báo cáo"],
         ["open_guard", (f"bật: {p1.get('n_final_refused', 0)} lần FINAL bị từ chối; {p1.get('n_exec_ok', '?')} bước code "
                         f"thành công, {p1.get('n_figures', '?')} biểu đồ; người viết báo cáo không nhận `answer`")
                        if p1.get("open_guard") else
                        ("lite: không chặn FINAL; người viết báo cáo không nhận `answer`; pha 1 không xong thì không viết báo cáo"
                         if p1.get("open_guard_lite") else "tắt")],
         ["Ký tự CJK trong báo cáo", f"{p2.get('cjk_chars', 0)}" + (f" ({p2.get('cjk_sample')})" if p2.get("cjk_flag") else "")],
-        ["Kiểm tra con số (không dùng LLM)", f"{g.get('ungrounded')}/{g.get('numbers')} con số không tìm thấy trong output "
-                                             f"của code: {', '.join(g.get('ungrounded_tokens') or []) or '-'}"]])
+        ["Kiểm tra con số (không dùng LLM; chỉ số thô)",
+         (f"{g.get('ungrounded')}/{g.get('numbers')} con số không tìm thấy trong output của code: "
+          f"{', '.join(g.get('ungrounded_tokens') or []) or '-'}") if g else "không áp dụng (không có báo cáo)"]])
     sec: list[list[dict]] = [[] for _ in SECTIONS]
     try:
         frames, sheets = load_frames(Path(datasets_dir) / dataset)
@@ -625,8 +630,11 @@ def build_open_report(run_dir: Path, name: str, dataset: str, datasets_dir: Path
     page = (f"<!DOCTYPE html><html lang='vi'><head><meta charset='utf-8'><title>Báo cáo EDA: {html.escape(dataset)}"
             f"</title><style>{CSS}</style>{js}</head><body>"
             f"<h1>Báo cáo phân tích khám phá dữ liệu: {html.escape(dataset)}</h1>"
-            "<p class='src'>Mục 1–7 do agent viết (chế độ mở: agent chỉ nhận tệp dữ liệu). Biểu đồ do agent tạo. "
-            "Mục 8 (phụ lục) gồm thông tin chạy và hồ sơ dữ liệu tính tự động, không phải do agent viết.</p>"
+            + ("<p class='src'>Mục 1–7 do agent viết (chế độ mở: agent chỉ nhận tệp dữ liệu). Biểu đồ do agent tạo. "
+               "Mục 8 (phụ lục) gồm thông tin chạy và hồ sơ dữ liệu tính tự động, không phải do agent viết.</p>"
+               if p2.get("status") == "ok" else
+               "<p class='src'>Phân tích chưa hoàn tất, nên không có báo cáo do agent viết. Phụ lục bên dưới "
+               "là thông tin chạy và hồ sơ dữ liệu tính tự động.</p>") +
             f"{body}<h2>{html.escape(SECTIONS[7])}</h2>{_html_block(meta, counter)}{auto}</body></html>")
     (out / "report.html").write_text(page, encoding="utf-8")
     info = {"dataset": dataset, "run_id": run_dir.name, "mode": "open", "n_charts": {"agent": len(figures)},

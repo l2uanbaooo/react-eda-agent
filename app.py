@@ -28,7 +28,7 @@ SUPPORTED = (".csv", ".tsv", ".txt", ".xlsx", ".json", ".jsonl", ".parquet")
 MAX_UPLOAD_MB = 50
 # Demo configuration, decided by the pre-registered criteria in eval/open_guard_registration.md:
 # open_guard_lite met C1 and C3 on open-lite-s42 (eval/OPEN_FACTCHECK_lite_s42.md); open_guard stays OFF.
-DEMO_OVERRIDES = {"open_guard_lite": True, "open_guard": False}
+DEMO_OVERRIDES = {"open_guard_lite": True, "open_guard": False, "error_hint_v2": True}
 # Fixed warning shown on every page (share from eval/OPEN_FACTCHECK_lite_s42.md: 7/43 claims wrong or fabricated)
 DEMO_WARNING = ("Báo cáo do model 14B viết; khoảng 16% khẳng định có thể sai, "
                 "hãy kiểm tra số liệu trước khi dùng.")
@@ -143,7 +143,10 @@ def main() -> None:
     c3.metric("Con số không có nguồn (chỉ số thô)", f"{g.get('ungrounded', '-')}/{g.get('numbers', '-')}")
     p2 = res.get("phase2") or {}
     if p2.get("status") == "incomplete":
-        st.warning("Phân tích chưa hoàn tất: agent chưa đủ số bước code hoặc biểu đồ; không có báo cáo 7 mục.")
+        why = {"retry_exhausted": f"agent gặp {p1['n_exec_errors']} lỗi code liên tiếp và hết số lần tự sửa",
+               "max_steps": f"agent chưa kết thúc sau {p1['max_steps']} bước"}.get(p1["status"], f"trạng thái {p1['status']}")
+        st.warning(f"Phân tích chưa hoàn tất ({why}); không có báo cáo 7 mục. "
+                   "Có thể thử lại hoặc dùng một tệp khác.")
     if p2.get("cjk_flag"):
         st.warning(f"Báo cáo có {p2['cjk_chars']} ký tự CJK (ví dụ: {p2['cjk_sample']}).")
     if out["error"]:

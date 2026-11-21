@@ -275,7 +275,7 @@ class ReActAgent:
                 kind = "timeout" if r.timed_out else "exec_error"
                 res.incidents.append({"exec": res.n_exec, "step": i, "type": kind, "error": r.error,
                                       "state_lost": r.state_lost})
-                hint = P.error_hint(r.error, cfg.step_timeout_s)
+                hint = P.error_hint(r.error, cfg.step_timeout_s, cfg.error_hint_v2)
                 earlier = list(res.lessons) if cfg.reflexion else []
                 if cfg.reflexion:
                     res.lessons.append(P.lesson(i, r.error, hint))

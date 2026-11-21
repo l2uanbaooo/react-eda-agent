@@ -95,3 +95,8 @@ def test_column_checks_and_outliers():
     assert [(c, n) for c, n, *_ in out] == [("v", 1)]
     card = R.chart_card(FIG, "Monthly revenue")
     assert card.startswith("CHART: loại=scatter") and "revenue [scatter, 2 điểm]" in card
+
+
+def test_num_has_no_scientific_notation_for_big_numbers():
+    assert R._num(20640.0) == "20640" and R._num(452600.0) == "452600" and R._num(3.1415926) == "3.142"
+    assert R.md_to_html("# Phân tích chưa hoàn tất").startswith("<h2>")

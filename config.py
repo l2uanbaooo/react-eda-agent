@@ -85,6 +85,9 @@ class Config:
     open_max_steps: int = 20               # phase 1 step limit (task runs keep max_steps)
     writer_num_predict: int = 3072         # phase 2 reply budget (tokens)
     writer_chars_per_token: float = 2.5    # conservative: phase 2 input must fit num_ctx - writer_num_predict
+    # error_hint_v2 (designed after the first demo run, california_housing: corr() on a text column);
+    # default OFF = hints of all evaluated runs; app.py turns it on. eval/open_hint_registration.md
+    error_hint_v2: bool = False
     # open_guard (designed AFTER seeing open-full-s42; eval/open_guard_registration.md)
     open_guard: bool = False
     # open_guard_lite (after open-guard-s42): items (2)-(4) of open_guard WITHOUT the FINAL block

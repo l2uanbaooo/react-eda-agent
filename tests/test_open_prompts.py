@@ -49,3 +49,13 @@ def test_guard_writer_template_has_no_typed_answer():
     assert "TYPED 4242" not in msgs[1]["content"]
     r = P.open_guard_refusal(2, 4, 0, 2)
     assert "2 code steps" in r and "at least 4" in r and "0 charts" in r
+
+
+def test_error_hint_v2_only_with_flag():
+    err = "ValueError: could not convert string to float: 'NEAR BAY'"
+    assert "pd.to_numeric(..., errors='coerce') or pd.to_datetime" in P.error_hint(err, 20)          # old hint kept
+    v2 = P.error_hint(err, 20, v2=True)
+    assert "numeric_only=True" in v2 and "Do NOT convert" in v2
+    assert P.error_hint("KeyError: 'x'", 20, v2=True) == P.error_hint("KeyError: 'x'", 20)
+    from config import load_config
+    assert load_config(env={}).error_hint_v2 is False

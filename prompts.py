@@ -133,8 +133,18 @@ def repeat_prompt(status: str) -> str:
             f"shown above.\n{status}\n{_NEXT} Do not send the same code again.")
 
 
-def error_hint(error: str | None, timeout_s: float) -> str:
+HINT_V2_TEXT_IN_NUMERIC_OP = (
+    "A DataFrame-wide numeric operation (corr(), mean(), sum(), describe...) met a text column. Do NOT convert "
+    "the text columns. Select the numeric columns first, e.g. df.select_dtypes('number').corr(), or pass "
+    "numeric_only=True. Use pd.to_numeric(..., errors='coerce') only on a column that should really be numeric.")
+
+
+def error_hint(error: str | None, timeout_s: float, v2: bool = False) -> str:
+    """v2 (flag error_hint_v2): the 'could not convert string to float' error gets a hint that
+    distinguishes a whole-frame operation on text columns from a column that should be numeric."""
     err = error or ""
+    if v2 and re.search(r"could not convert string to float", err):
+        return HINT_V2_TEXT_IN_NUMERIC_OP
     for pattern, hint in ERROR_HINTS:
         if re.search(pattern, err):
             return hint.format(timeout=timeout_s)
