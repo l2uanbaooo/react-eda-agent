@@ -205,3 +205,39 @@ def test_open_guard_unfinished_analysis_gets_no_report(tmp_path):
 def test_cjk_flag():
     assert OM.cjk_flag("Tương quan không đồng nghĩa với因果")["cjk_chars"] == 2
     assert OM.cjk_flag("Dữ liệu đã được điền.")["cjk_flag"] is False
+
+
+# --------------------------------------------------------------------------
+# open_guard_lite: (2)-(4) without the FINAL block
+# --------------------------------------------------------------------------
+def test_open_guard_lite_accepts_early_final_but_hides_typed_answer(tmp_path):
+    cfg = _cfg(tmp_path).replace(open_guard_lite=True)
+    assert load_config(env={}).open_guard_lite is False
+    run_dir = tmp_path / "runs" / "lite"
+    OM.prepare_manifest(run_dir, cfg)
+    data_abs = repr(str((DATASETS / "real" / "titanic.csv").resolve()))
+    llm = ScriptedLLM([
+        py(f"df = load_data({data_abs})\nprint(df.shape)"),
+        py("answer = {'key_findings': ['4242 typed by hand'], 'cleaning': [], 'figures': ['ghost']}\nprint(answer)"),
+        "FINAL: done",                                     # accepted at once: no FINAL block in lite
+        REPORT,
+    ])
+    res = OM.run_open(cfg, llm, "real/titanic.csv", run_dir)
+    p1, p2 = res["phase1"], res["phase2"]
+    assert p1["status"] == "final" and p1["n_final_refused"] == 0 and p1["open_guard_lite"] is True
+    assert len(llm.calls) == 4
+    writer = llm.calls[-1]["messages"][1]["content"]
+    assert "YOUR SUMMARY" not in writer and "4242" not in writer and "ghost" not in writer
+    assert "(no chart was saved)" in writer
+    assert p2["answer_given_to_writer"] is False and p2["status"] == "ok"
+
+
+def test_open_guard_lite_unfinished_analysis_gets_no_report(tmp_path):
+    cfg = _cfg(tmp_path).replace(open_guard_lite=True)
+    run_dir = tmp_path / "runs" / "lite"
+    OM.prepare_manifest(run_dir, cfg)
+    bad = py("x = undefined_name + 1")
+    llm = ScriptedLLM([bad] * 4)                            # retry_exhausted after 4 consecutive errors
+    res = OM.run_open(cfg, llm, "real/titanic.csv", run_dir)
+    assert res["phase1"]["status"] == "retry_exhausted"
+    assert res["phase2"]["status"] == "incomplete" and res["phase2"]["llm_calls"] == 0 and len(llm.calls) == 4

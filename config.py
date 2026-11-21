@@ -87,6 +87,8 @@ class Config:
     writer_chars_per_token: float = 2.5    # conservative: phase 2 input must fit num_ctx - writer_num_predict
     # open_guard (designed AFTER seeing open-full-s42; eval/open_guard_registration.md)
     open_guard: bool = False
+    # open_guard_lite (after open-guard-s42): items (2)-(4) of open_guard WITHOUT the FINAL block
+    open_guard_lite: bool = False
     guard_min_ok_steps: int = 4            # successful code executions before FINAL is accepted
     guard_min_figures: int = 2             # charts saved with save_fig before FINAL is accepted
 

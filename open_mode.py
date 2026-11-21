@@ -99,6 +99,12 @@ def writer_input_budget(cfg) -> int:
 ANSWER_ASSIGN_RE = re.compile(r"^\s*answer\s*=", re.M)
 
 
+def writer_guard(cfg) -> bool:
+    """Items (2) no typed answer for the writer and (3) no report from an unfinished analysis:
+    on with open_guard (which also blocks FINAL in agent.py) and with open_guard_lite (no FINAL block)."""
+    return bool(cfg.open_guard or cfg.open_guard_lite)
+
+
 def without_typed_answer(steps: list[dict]) -> list[dict]:
     """open_guard (2): the writer must not see the `answer` the model typed. In a step that assigns
     `answer`, the code is hidden and printed lines holding the answer dict (key_findings) are removed."""
@@ -115,7 +121,7 @@ def without_typed_answer(steps: list[dict]) -> list[dict]:
 def build_writer_messages(cfg, file_label: str, profile: str, steps: list[dict], answer, answer_found: bool,
                           figures: list[tuple[str, dict]]) -> tuple[list[dict], dict]:
     from report import chart_card, _fig_title
-    guard = cfg.open_guard
+    guard = writer_guard(cfg)
     if guard:
         steps = without_typed_answer(steps)
     fixed = sum(len(m["content"]) for m in P.report_writer_messages("", "", "", "", "", guard=guard))
@@ -204,6 +210,7 @@ def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None) ->
     phase1 = {"status": res.status, "steps": res.steps, "max_steps": ocfg.max_steps, "n_exec": res.n_exec,
               "n_exec_ok": res.n_exec - res.n_exec_errors, "n_exec_errors": res.n_exec_errors,
               "n_repeated_code": res.n_repeated_code, "n_figures": n_fig, "open_guard": cfg.open_guard,
+              "open_guard_lite": cfg.open_guard_lite,
               "n_final_refused": res.n_final_refused,
               "answer_found": res.answer_found, "answer": res.answer, "final_text": res.final_text,
               "llm_tokens": res.llm_tokens, "duration_s": res.duration_s, "agent_error": res.error}
@@ -214,12 +221,12 @@ def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None) ->
               "log": str(log_path.relative_to(run_dir)), "outputs": str(out_dir.relative_to(run_dir))}
     if res.status == "llm_error":                              # infrastructure: nothing to write from
         result["phase2"] = {"skipped": "phase 1 ended with an LLM outage"}
-    elif cfg.open_guard and res.status != "final":             # (3) no 7-section report from an unfinished analysis
+    elif writer_guard(cfg) and res.status != "final":          # (3) no 7-section report from an unfinished analysis
         notice = P.INCOMPLETE_REPORT_VI.format(status=res.status, steps=res.steps, max_steps=ocfg.max_steps,
                                                n_ok=phase1["n_exec_ok"], n_fig=n_fig)
         (odir / "report_agent.md").write_text(notice, encoding="utf-8", newline="\n")
         result["phase2"] = {"status": "incomplete", "llm_calls": 0, "code_executed": False,
-                            "note": "open_guard: phase 1 did not end with FINAL, so no report was written",
+                            "note": "phase 1 did not end with FINAL, so no report was written (open_guard/open_guard_lite)",
                             "sections_found": [], "sections_missing": list(range(1, 8)), **cjk_flag(notice)}
         with open(log_path, "a", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps({"ts": _now(), "event": "phase2", **result["phase2"]}, ensure_ascii=False) + "\n")
@@ -249,8 +256,8 @@ def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None) ->
                           context_full=used >= cfg.num_ctx, sections_found=sections,
                           sections_missing=[n for n in range(1, 8) if n not in sections], report_chars=len(report_md),
                           **cjk_flag(report_md))
-            used_steps = without_typed_answer(steps) if cfg.open_guard else steps
-            typed = [] if cfg.open_guard else [json.dumps(res.answer, ensure_ascii=False, default=str)]
+            used_steps = without_typed_answer(steps) if writer_guard(cfg) else steps
+            typed = [] if writer_guard(cfg) else [json.dumps(res.answer, ensure_ascii=False, default=str)]
             source = "\n".join([profile] + typed + [s["stdout"] for s in used_steps])
             result["grounding"] = grounding(report_md, source)
         result["phase2"] = phase2

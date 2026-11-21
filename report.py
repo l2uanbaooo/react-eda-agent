@@ -605,7 +605,9 @@ def build_open_report(run_dir: Path, name: str, dataset: str, datasets_dir: Path
                                  f"mục thiếu: {p2.get('sections_missing') or 'không'}"],
         ["open_guard", (f"bật: {p1.get('n_final_refused', 0)} lần FINAL bị từ chối; {p1.get('n_exec_ok', '?')} bước code "
                         f"thành công, {p1.get('n_figures', '?')} biểu đồ; người viết báo cáo không nhận `answer`")
-                       if p1.get("open_guard") else "tắt"],
+                       if p1.get("open_guard") else
+                       ("lite: không chặn FINAL; người viết báo cáo không nhận `answer`; pha 1 không xong thì không viết báo cáo"
+                        if p1.get("open_guard_lite") else "tắt")],
         ["Ký tự CJK trong báo cáo", f"{p2.get('cjk_chars', 0)}" + (f" ({p2.get('cjk_sample')})" if p2.get("cjk_flag") else "")],
         ["Kiểm tra con số (không dùng LLM)", f"{g.get('ungrounded')}/{g.get('numbers')} con số không tìm thấy trong output "
                                              f"của code: {', '.join(g.get('ungrounded_tokens') or []) or '-'}"]])
@@ -629,7 +631,8 @@ def build_open_report(run_dir: Path, name: str, dataset: str, datasets_dir: Path
     (out / "report.html").write_text(page, encoding="utf-8")
     info = {"dataset": dataset, "run_id": run_dir.name, "mode": "open", "n_charts": {"agent": len(figures)},
             "phase2": PHASE2_NOTE_VI if p2.get("status") == "ok" else p2.get("note"), "phase2_status": p2.get("status"),
-            "open_guard": bool(p1.get("open_guard")), "cjk_chars": p2.get("cjk_chars", 0),
+            "open_guard": bool(p1.get("open_guard")), "open_guard_lite": bool(p1.get("open_guard_lite")),
+            "cjk_chars": p2.get("cjk_chars", 0),
             "grounding": {k: g.get(k) for k in ("numbers", "ungrounded")}}
     (out / "report.json").write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return out
