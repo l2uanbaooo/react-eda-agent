@@ -11,6 +11,10 @@
 requests==2.32.3
 langchain-core==0.3.28
 
+# Demo UI (GD7): app.py. 1.67.0 = newest release compatible with the lock
+# (1.41.x needs pillow<12; the lock has pillow 13 via matplotlib).
+streamlit==1.67.0
+
 # Eval: code quality of the agent's code (GD5)
 pylint==3.3.3
 ruff==0.8.4
