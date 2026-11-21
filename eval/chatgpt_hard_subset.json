@@ -1,0 +1,25 @@
+{
+  "registered_at": "2026-11-21, after GD6 (F1, F2F3), before any ChatGPT run",
+  "selection": "POST-HOC: the 5 tasks the final agent configuration (full) always fails or fails in some seeds, chosen AFTER seeing the agent's failures (runs abl-full-v1, abl-full-s43, abl-full-s44). Not part of the pre-registered 12-task comparison (chatgpt_subset in tasks.json).",
+  "purpose": "error analysis only: does ChatGPT Code Interpreter make the same error classes (S1-S5, see eval/SUMMARY.md section 4) on these tasks? Never pooled into the main comparison rate.",
+  "protocol": "same as the 12 main tasks: one new chat per task, one turn, prompt from eval/chatgpt_results.xlsx (sheet hard_results), one run per task",
+  "error_classes": {
+    "S1": "ungrounded answer value (fabricated or adjusted to fit)",
+    "S2": "task-definition violation, including a skipped required step",
+    "S3": "silent data loss in a type conversion",
+    "S4": "wrong answer shape or type (e.g. JSON text instead of an object, wrong keys)",
+    "S5": "persistent repetition loop"
+  },
+  "tasks": [
+    {"id": "G2_06", "agent_full_passes": "1/3", "agent_error_classes": ["S4"],
+     "agent_failure": "answer assigned as a JSON string instead of a dict"},
+    {"id": "G4_03", "agent_full_passes": "0/3", "agent_error_classes": ["S2"],
+     "agent_failure": "blank ages counted as invalid (18 instead of 15)"},
+    {"id": "G4_04", "agent_full_passes": "1/3", "agent_error_classes": ["S4", "S5"],
+     "agent_failure": "wrong keys or JSON text; repeated code until max_steps"},
+    {"id": "G6_02", "agent_full_passes": "0/3", "agent_error_classes": ["S2", "S3"],
+     "agent_failure": "data_dictionary rules not applied (day-first dates, '.' thousands separator); integer costs turned into NaN"},
+    {"id": "G6_03", "agent_full_passes": "0/3", "agent_error_classes": ["S2"],
+     "agent_failure": "median tenure computed on the joined rows instead of all employees"}
+  ]
+}
