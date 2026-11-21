@@ -95,6 +95,7 @@ class AgentResult:
     n_format_errors: int = 0
     n_repeated_code: int = 0     # identical code re-sent after a successful run (not re-executed)
     self_check: dict = field(default_factory=dict)   # F1: pre-check answer, whether it changed
+    n_resampled: int = 0         # F3: repeated code blocks replaced by a re-sampled call
     incidents: list = field(default_factory=list)
     max_consecutive_errors: int = 0
     successful_code: list = field(default_factory=list)
@@ -168,6 +169,7 @@ class ReActAgent:
         consecutive = format_errors = 0
         exec_ok: list[bool] = []
         last_ok_code, status, checked = None, P.answer_status(False, None), False
+        repeats_in_row = 0
         for i in range(1, cfg.max_steps + 1):
             res.steps = i
             msgs = self._messages(system, task, steps)
@@ -180,6 +182,23 @@ class ReActAgent:
             res.llm_tokens["prompt"] += out.prompt_tokens or 0
             res.llm_tokens["completion"] += out.completion_tokens or 0
             act = parse_action(out.text)
+            if (cfg.answer_guard and repeats_in_row >= 1 and act.kind == "code"
+                    and " ".join(act.code.split()) == last_ok_code):
+                # F3: 2nd repeated code block in a row -> re-sample this one call (same step)
+                over = {"temperature": cfg.guard_resample_temperature,
+                        "seed": cfg.seed + cfg.guard_resample_seed_offset}
+                self.log.log("resample", step=i, reason="repeated code block in a row", options=over,
+                             discarded_code=act.code)
+                try:
+                    out = self.llm.chat(msgs, overrides=over)
+                except LLMError as e:
+                    res.status, res.error = "llm_error", str(e)
+                    self.log.log("llm_error", step=i, error=str(e))
+                    break
+                res.n_resampled += 1
+                res.llm_tokens["prompt"] += out.prompt_tokens or 0
+                res.llm_tokens["completion"] += out.completion_tokens or 0
+                act = parse_action(out.text)
             rec = {"step": i, "kind": act.kind, "thought": act.thought[:2000], "code": act.code,
                    "llm": {"duration_s": out.duration_s, "attempts": out.attempts,
                            "prompt_tokens": out.prompt_tokens, "completion_tokens": out.completion_tokens,
@@ -194,7 +213,8 @@ class ReActAgent:
                                           "pre_outputs": _snapshot_outputs(self.sandbox.output_dir)}
                         self.log.log("step", **rec, final_text=act.final_text, answer=value, self_check="requested")
                         prompt = P.self_check_prompt(question, answer_format, extra,
-                                                     P.answer_status(found and err is None, value))
+                                                     P.answer_status(found and err is None, value,
+                                                                     cfg.answer_guard))
                         steps.append(_Step(out.text, act, prompt, f"step {i}: proposed FINAL; self-check requested"))
                         continue
                     res.self_check = {"triggered": False, "skipped": "FINAL at the last step"}
@@ -210,15 +230,18 @@ class ReActAgent:
                 if format_errors > cfg.max_format_errors:
                     res.status = "format_error"
                     break
+                repeats_in_row = 0
                 steps.append(_Step(out.text, act, P.FORMAT_REMINDER, f"step {i}: invalid reply (no code/FINAL)"))
                 continue
             format_errors = 0
             norm = " ".join(act.code.split())
             if norm == last_ok_code:  # repetition loop guard (seen with Qwen on G4_01)
                 res.n_repeated_code += 1
+                repeats_in_row += 1
                 self.log.log("step", **rec, repeated_code=True)
                 steps.append(_Step(out.text, act, P.repeat_prompt(status), f"step {i}: repeated the same code"))
                 continue
+            repeats_in_row = 0
             self._last = None
             observation = self.tool.invoke({"code": act.code})
             r = self._last
@@ -229,7 +252,7 @@ class ReActAgent:
                 consecutive, last_ok_code = 0, norm
                 res.successful_code.append(act.code)
                 found, value, err = self.sandbox.get_answer()
-                status = P.answer_status(found and err is None, value)
+                status = P.answer_status(found and err is None, value, cfg.answer_guard)
                 feedback = P.observation_prompt(observation, status)
                 summary = f"step {i}: ran `{flat}` -> ok: {' '.join(r.stdout.split())[:150]}"
             else:
@@ -248,7 +271,8 @@ class ReActAgent:
                 summary = f"step {i}: ran `{flat}` -> FAILED: {(r.error or '')[:150]}"
             self.log.log("step", **rec, exec={k: v for k, v in r.to_dict().items() if k != "stdout"},
                          stdout=r.stdout[:4000], observation=observation, consecutive_errors=consecutive,
-                         retry_index=consecutive if not r.ok else 0)
+                         retry_index=consecutive if not r.ok else 0,
+                         **({"answer_status": status} if cfg.answer_guard and r.ok else {}))
             if consecutive > cfg.max_retries:
                 res.status = "retry_exhausted"
                 break

@@ -153,6 +153,8 @@ def error_codes(res, source: str) -> dict:
         codes["format_error"] = res.n_format_errors
     if res.n_repeated_code:
         codes["repeated_code"] = res.n_repeated_code
+    if getattr(res, "n_resampled", 0):
+        codes["resampled"] = res.n_resampled
     if res.status in ("retry_exhausted", "max_steps", "llm_error"):
         codes[res.status] = 1
     if res.status == "format_error":
@@ -207,6 +209,7 @@ def evaluate_task(cfg, llm, task: dict, run_dir: Path, gt: dict, git: dict | Non
         "incidents": res.incidents, "steps": res.steps, "n_exec": res.n_exec,
         "n_exec_errors": res.n_exec_errors, "n_format_errors": res.n_format_errors,
         "n_repeated_code": res.n_repeated_code, "max_consecutive_errors": res.max_consecutive_errors,
+        "n_resampled": res.n_resampled,
         "self_check": self_check,
         "lessons": res.lessons, "successful_code": res.successful_code,
         "llm_tokens": res.llm_tokens, "duration_s": round(time.perf_counter() - t0, 3),

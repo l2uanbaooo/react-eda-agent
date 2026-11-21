@@ -149,6 +149,7 @@ def summarize(results: list[dict], lint: dict | None = None) -> dict:
         "steps_per_task_mean": round(statistics.mean(r["steps"] for r in scored), 3) if scored else None,
         "executions_per_task_mean": round(statistics.mean(r["n_exec"] for r in scored), 3) if scored else None,
         "repeated_code_total": sum(r.get("n_repeated_code", 0) for r in scored),
+        "resampled_total": sum(r.get("n_resampled", 0) for r in scored),   # F3 (answer_guard)
     }
 
     incidents = [(inc, r) for r in scored for inc in r["incidents"]]

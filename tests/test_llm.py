@@ -114,6 +114,14 @@ def test_stream_assembled_and_payload(fake):
     assert body["options"] == {"temperature": 0.1, "seed": 42, "num_ctx": 8192, "num_predict": 1024}
 
 
+def test_overrides_apply_to_one_call_only(fake):
+    c = _client(fake.url)
+    c.chat([{"role": "user", "content": "hi"}], overrides={"temperature": 0.7, "seed": 1042})
+    c.chat([{"role": "user", "content": "hi"}])
+    assert fake.bodies[0]["options"] == {"temperature": 0.7, "seed": 1042, "num_ctx": 8192, "num_predict": 1024}
+    assert fake.bodies[1]["options"]["temperature"] == 0.1 and fake.bodies[1]["options"]["seed"] == 42
+
+
 @pytest.mark.parametrize("bad", [("status", 500), ("status", 502), ("status", 524), ("status", 530),
                                  ("cut", "half an answer"), ("error_line", "model runner crashed"),
                                  ("html", None)])

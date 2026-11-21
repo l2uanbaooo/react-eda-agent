@@ -69,9 +69,11 @@ class OllamaClient:
         return (self.cfg.llm_connect_timeout_s, self.cfg.llm_read_timeout_s)
 
     # ------------------------------------------------------------------ chat
-    def chat(self, messages: list[dict], num_predict: int | None = None) -> ChatResult:
+    def chat(self, messages: list[dict], num_predict: int | None = None,
+             overrides: dict | None = None) -> ChatResult:
+        """`overrides` replaces sampling options for this one call (F3 re-sampling)."""
         payload = {"model": self.model, "messages": messages, "stream": True,
-                   "options": self.options(num_predict), "keep_alive": self.cfg.keep_alive}
+                   "options": {**self.options(num_predict), **(overrides or {})}, "keep_alive": self.cfg.keep_alive}
         last = ""
         attempts = self.cfg.llm_max_retries + 1
         for attempt in range(attempts):

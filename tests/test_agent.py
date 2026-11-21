@@ -40,9 +40,11 @@ class ScriptedLLM:
     def __init__(self, replies):
         self.replies = list(replies)
         self.calls: list[list[dict]] = []
+        self.overrides: list = []           # per call: sampling overrides (F3) or None
 
-    def chat(self, messages, num_predict=None):
+    def chat(self, messages, num_predict=None, overrides=None):
         self.calls.append(copy.deepcopy(messages))
+        self.overrides.append(overrides)
         if not self.replies:
             raise AssertionError("scripted LLM ran out of replies")
         r = self.replies.pop(0)
@@ -362,6 +364,67 @@ def test_self_check_snapshots_figures_before_the_check(tmp_path):
     res, _, out_dir = run_spec(cfg, llm, spec_from_task(TASKS["G5_01"]), tmp_path / "r")
     assert res.self_check["pre_outputs"] and (out_dir / "_pre_self_check" / "monthly_revenue.json").exists()
     assert "Build the chart with plotly, save it with save_fig(fig, 'monthly_revenue')" in llm.calls[2][-1]["content"]
+
+
+# --------------------------------------------------------------------------
+# F2F3 answer guard (flag `answer_guard`, default OFF)
+# --------------------------------------------------------------------------
+def test_answer_guard_is_off_by_default(box):
+    assert BASE.answer_guard is False
+    code = py("answer = 25\nprint(answer)")
+    res, llm = run(box, [code, code, code, "FINAL: 25"])
+    assert all("TYPE AND SHAPE" not in m["content"] for call in llm.calls for m in call)
+    assert llm.overrides == [None] * 4 and res.n_resampled == 0 and res.n_repeated_code == 2
+
+
+@pytest.mark.parametrize("value,expected", [
+    ({"S1": 0.5, "S2": 1}, "Python dict with 2 keys ['S1', 'S2']; value types: float, int"),
+    ('{"S1": 0.5}', "Python str of length 11; it is JSON TEXT that encodes a dict, not a Python dict object"),
+    ("[1, 2]", "it is JSON TEXT that encodes a list"),
+    ("Hanoi", "Python str of length 5"),
+    ([1, "a"], "Python list of length 2; element types: int, str"),
+    (25, "Python int"),
+])
+def test_describe_answer(value, expected):
+    assert expected in P.describe_answer(value)
+    assert ("JSON TEXT" in P.describe_answer(value)) == ("JSON TEXT" in expected)
+
+
+def test_f2_type_and_shape_in_every_observation(box, tmp_path):
+    # G2_06 / G4_04 failure class S4: answer assigned as a JSON string instead of a dict
+    replies = [py("import json\nanswer = json.dumps({'S1': 0.1})\nprint(answer)"),
+               py("answer = {'S1': 0.1}\nprint(answer)"), "FINAL: done"]
+    res, llm = run(box, replies, tmp_path, answer_guard=True)
+    assert "JSON TEXT that encodes a dict" in last_user(llm, 1)
+    assert "TYPE AND SHAPE of `answer`: Python dict with 1 keys ['S1']" in last_user(llm, 2)
+    assert res.answer == {"S1": 0.1} and len(llm.calls) == 3          # no extra step
+    steps = [json.loads(l) for l in (tmp_path / "log.jsonl").read_text(encoding="utf-8").splitlines()
+             if json.loads(l)["event"] == "step"]
+    assert "TYPE AND SHAPE" in steps[0]["answer_status"]
+
+
+def test_f3_second_repeat_in_a_row_is_resampled_once(box, tmp_path):
+    code = py("answer = 25\nprint(answer)")
+    # step 1 runs, step 2 = 1st repeat (nudge), step 3 = 2nd repeat -> re-sampled call gives FINAL
+    res, llm = run(box, [code, code, code, "FINAL: 25"], tmp_path, answer_guard=True, seed=42)
+    assert res.status == "final" and res.answer == 25 and res.steps == 3       # re-sample is not a step
+    assert res.n_repeated_code == 1 and res.n_resampled == 1 and len(llm.calls) == 4
+    assert llm.overrides == [None, None, None, {"temperature": 0.7, "seed": 1042}]
+    assert llm.calls[3] == llm.calls[2]                                         # same messages
+    events = [json.loads(l) for l in (tmp_path / "log.jsonl").read_text(encoding="utf-8").splitlines()]
+    rs = [e for e in events if e["event"] == "resample"]
+    assert len(rs) == 1 and rs[0]["step"] == 3 and "answer = 25" in rs[0]["discarded_code"]
+
+
+def test_f3_resampled_repeat_still_counts_and_a_new_code_resets_the_row(box):
+    code = py("answer = 25\nprint(answer)")
+    replies = [code, code, code, code,            # step 3: repeat, re-sampled -> repeats again (counted)
+               code, py("answer = 26"),           # step 4: repeat again -> re-sampled -> new code runs
+               code,                              # step 5: different from last ok code -> runs
+               "FINAL: 25"]
+    res, llm = run(box, replies, answer_guard=True)
+    assert res.n_resampled == 2 and res.n_repeated_code == 2 and res.status == "final"
+    assert res.n_exec == 3 and res.answer == 25
 
 
 def test_react_loop_stays_small():

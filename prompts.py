@@ -5,6 +5,7 @@ Action format: every model reply is EITHER one ```python block OR a FINAL: line.
 """
 from __future__ import annotations
 
+import json
 import re
 
 SYSTEM_TEMPLATE = """You are a careful data analyst. You solve tasks by writing Python code that is executed in a sandbox, reading the output, and continuing.
@@ -83,11 +84,40 @@ def task_prompt(question: str, data_path: str, answer_format: str, extra: str = 
     return "\n".join(parts)
 
 
-def answer_status(found: bool, value) -> str:
+def _type_names(values) -> str:
+    return ", ".join(sorted({type(v).__name__ for v in values})) or "none"
+
+
+def describe_answer(value) -> str:
+    """F2 (answer_guard): type and shape of `answer` as the grader receives it
+    (after the sandbox's JSON conversion: Series/DataFrame arrive as dicts)."""
+    if isinstance(value, dict):
+        keys = list(value)
+        shown = repr(keys[:10]) + (f" ... (+{len(keys) - 10} more)" if len(keys) > 10 else "")
+        return f"Python dict with {len(keys)} keys {shown}; value types: {_type_names(value.values())}"
+    if isinstance(value, list):
+        return f"Python list of length {len(value)}; element types: {_type_names(value)}"
+    if isinstance(value, str):
+        text = f"Python str of length {len(value)}"
+        try:
+            parsed = json.loads(value)
+        except (ValueError, TypeError):
+            return text
+        if isinstance(parsed, (dict, list)):
+            return (f"{text}; it is JSON TEXT that encodes a {type(parsed).__name__}, "
+                    f"not a Python {type(parsed).__name__} object")
+        return text
+    return f"Python {type(value).__name__}"
+
+
+def answer_status(found: bool, value, guard: bool = False) -> str:
     if not found:
         return "`answer` is not set yet."
     shown = repr(value)
-    return f"`answer` is currently set to: {shown if len(shown) <= 300 else shown[:300] + ' ...'}"
+    status = f"`answer` is currently set to: {shown if len(shown) <= 300 else shown[:300] + ' ...'}"
+    if guard:
+        status += f"\nTYPE AND SHAPE of `answer`: {describe_answer(value)}"
+    return status
 
 
 _NEXT = ("Next: if the task is solved and `answer` holds the result in the required format, reply with a "
