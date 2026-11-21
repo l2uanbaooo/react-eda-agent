@@ -54,6 +54,62 @@ def test_groups_by_config_ignoring_seed(tmp_path):
     assert "| reference | 2 | 1 | 1: G1_02 |" in md
 
 
+TASKS8 = [f"G{g}_0{i}" for g in (1, 2) for i in range(1, 5)]
+
+
+def _decide(tmp_path, ref_passes, fix_passes, targets):
+    """ref_passes/fix_passes: {task: passes over 3 seeds}; builds 3+3 runs."""
+    for s in (42, 43, 44):
+        k = s - 42
+        _write_run(tmp_path, f"ref-s{s}", s, False, {t: k < ref_passes.get(t, 3) for t in TASKS8})
+        _write_run(tmp_path, f"fix-s{s}", s, True, {t: k < fix_passes.get(t, 3) for t in TASKS8})
+    tf = tmp_path / "targets.json"
+    tf.write_text(json.dumps({"keep_rule": {"1_net_pass_gain_min": 4,
+                                            "3_max_passes_lost_on_always_pass_tasks": 2,
+                                            "4_min_share_of_gained_passes_from_target_tasks": 0.75},
+                              "fixes": {"FX": {"flag": "profiling", "targets": targets,
+                                               "log_evidence": {t: "class gone" for t in targets}}}}))
+    runs = [CMP._load_run(tmp_path, f"{p}-s{s}") for p in ("ref", "fix") for s in (42, 43, 44)]
+    return CMP.decide(CMP.compare(runs), "FX", tf)
+
+
+def test_decide_accepts_target_driven_gain(tmp_path):
+    d = _decide(tmp_path, {"G1_01": 0, "G1_02": 0}, {"G1_01": 3, "G1_02": 2}, ["G1_01", "G1_02"])
+    assert d["checks"]["1_net_gain"]["value"] == 5 and all(v["ok"] for v in d["checks"].values())
+    assert d["verdict"].startswith("PENDING 4b") and set(d["4b_log_check_required_for"]) == {"G1_01", "G1_02"}
+
+
+def test_decide_rejects_gain_not_from_targets(tmp_path):
+    d = _decide(tmp_path, {"G1_01": 0, "G1_02": 0, "G2_01": 0}, {"G1_01": 1, "G1_02": 3, "G2_01": 3},
+                ["G1_01"])
+    assert d["checks"]["1_net_gain"]["ok"] and not d["checks"]["4_share_from_targets"]["ok"]
+    assert d["verdict"].startswith("REJECT")
+
+
+def test_decide_rejects_small_or_regressing_changes(tmp_path):
+    d = _decide(tmp_path, {"G1_01": 0}, {"G1_01": 3}, ["G1_01"])                     # +3 only
+    assert not d["checks"]["1_net_gain"]["ok"] and d["verdict"].startswith("REJECT")
+    d = _decide(tmp_path / "b", {"G1_01": 0, "G1_02": 0}, {"G1_01": 3, "G1_02": 3, "G2_04": 1},
+                ["G1_01", "G1_02"])                                                    # an always-pass task collapses
+    assert d["checks"]["2_no_always_pass_collapse"]["value"] == ["G2_04"]
+    assert not d["checks"]["2_no_always_pass_collapse"]["ok"]                          # 3/3 -> 1/3
+    assert d["checks"]["3_lost_on_always_pass"]["value"] == 2 and d["checks"]["3_lost_on_always_pass"]["ok"]
+    assert d["verdict"].startswith("REJECT")                                           # condition 2 alone rejects
+    d = _decide(tmp_path / "c", {"G1_01": 0, "G1_02": 0}, {"G1_01": 3, "G1_02": 3, "G2_04": 2, "G2_03": 2,
+                                                          "G2_02": 2}, ["G1_01", "G1_02"])
+    assert d["checks"]["3_lost_on_always_pass"]["value"] == 3 and not d["checks"]["3_lost_on_always_pass"]["ok"]
+
+
+def test_real_targets_file_is_consistent():
+    spec = json.loads((ROOT / "eval" / "fix_targets.json").read_text(encoding="utf-8"))
+    tasks = {t["id"] for t in json.loads((ROOT / "eval" / "tasks.json").read_text(encoding="utf-8"))["tasks"]}
+    assert set(spec["fixes"]) == {"F1", "F2F3", "F4"}
+    for fx in spec["fixes"].values():
+        assert set(fx["targets"]) <= tasks and set(fx["log_evidence"]) == set(fx["targets"])
+    assert spec["keep_rule"]["1_net_pass_gain_min"] == 4
+    assert spec["keep_rule"]["4_min_share_of_gained_passes_from_target_tasks"] == 0.75
+
+
 def test_single_run_has_no_sd(tmp_path):
     _write_run(tmp_path, "a", 42, True, {"G1_01": True})
     c = CMP.compare([CMP._load_run(tmp_path, "a")])

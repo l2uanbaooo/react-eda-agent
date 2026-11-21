@@ -1,0 +1,48 @@
+{
+  "pre_registered_at": "2026-11-21, before any run of the fixes below",
+  "reference_group": "abl-full: runs abl-full-v1 (seed 42), abl-full-s43, abl-full-s44 (profiling=1, reflexion=1, temperature 0.1)",
+  "evidence_runs": "failure classes were read from the logs of abl-full-v1, abl-full-s43, abl-full-s44 and abl-prof-s42..s44",
+  "keep_rule": {
+    "1_net_pass_gain_min": 4,
+    "2_no_always_pass_task_drops_to_at_most": "1/3",
+    "3_max_passes_lost_on_always_pass_tasks": 2,
+    "4_min_share_of_gained_passes_from_target_tasks": 0.75,
+    "4b_log_confirmation": "for every target task that gains passes, the logs of the fix runs must show the target error class absent in the passing runs",
+    "otherwise": "the fix flag stays OFF",
+    "not_used_for_decisions": "K2 (small samples in profiling configurations)"
+  },
+  "fixes": {
+    "F1": {
+      "flag": "self_check",
+      "description": "one self-check turn before the first FINAL: re-read the task, verify requirements, grounding of every value, answer type/format, required actions (save_fig)",
+      "classes": ["S1 ungrounded (fabricated) answer value", "S2 task-definition violation, including a skipped required action"],
+      "targets": ["G4_02", "G4_03", "G5_02", "G6_02", "G6_03"],
+      "log_evidence": {
+        "G4_02": "S1: the 'invalid' count is produced by code whose output was printed before it was assigned to answer (not typed as a literal)",
+        "G4_03": "S2: blank ages are excluded from the invalid count (only present, non-valid values counted)",
+        "G5_02": "S2: save_fig(fig, 'salary_by_dept') is called before FINAL",
+        "G6_02": "S2: the data_dictionary sheet is read and DD/MM/YYYY text dates are parsed day-first",
+        "G6_03": "S2: median tenure is computed on all rows of the employees sheet, not on the joined rows"
+      }
+    },
+    "F2F3": {
+      "flag": "answer_guard",
+      "description": "one flag: (F2) shape/type summary of `answer` in every observation; (F3) on a 2nd consecutive repeated code block, re-sample that one call with temperature 0.7 and another seed",
+      "classes": ["S4 wrong answer shape or type", "S5 persistent repetition loop"],
+      "targets": ["G2_06", "G4_04"],
+      "log_evidence": {
+        "G2_06": "S4: answer is a dict (not a JSON string)",
+        "G4_04": "S4/S5: no run ends with max_steps after repeated code; answer keys are sensor ids"
+      }
+    },
+    "F4": {
+      "flag": "conversion_rule",
+      "description": "system-prompt rule: after to_numeric/to_datetime/.str conversions print how many values became NaN; read documentation sheets (data_dictionary/README) mentioned in the task or listed in SHEETS",
+      "classes": ["S3 silent data loss in type conversion"],
+      "targets": ["G6_02"],
+      "log_evidence": {
+        "G6_02": "S3: integer cost_vnd values are not turned into NaN; no diagnosis is dropped because of NaN means"
+      }
+    }
+  }
+}
