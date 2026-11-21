@@ -85,6 +85,10 @@ class Config:
     open_max_steps: int = 20               # phase 1 step limit (task runs keep max_steps)
     writer_num_predict: int = 3072         # phase 2 reply budget (tokens)
     writer_chars_per_token: float = 2.5    # conservative: phase 2 input must fit num_ctx - writer_num_predict
+    # open_guard (designed AFTER seeing open-full-s42; eval/open_guard_registration.md)
+    open_guard: bool = False
+    guard_min_ok_steps: int = 4            # successful code executions before FINAL is accepted
+    guard_min_figures: int = 2             # charts saved with save_fig before FINAL is accepted
 
     # ---- Eval runner (GD5) ----
     eval_outage_wait_s: float = 60.0       # after an LLM outage: wait, then health-check

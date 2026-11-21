@@ -69,7 +69,7 @@ def analyze_upload(name: str, data: bytes, cfg=None, llm=None) -> dict:
     res = open_mode.run_open(ucfg, llm, fname, run_dir)
     out = {"result": res, "html_path": None, "report_md_path": None, "error": None}
     p2 = res.get("phase2") or {}
-    if p2.get("status") == "ok":
+    if p2.get("status") in ("ok", "incomplete"):          # "incomplete" (open_guard): a notice, not a report
         rep_dir = report.build_open_report(run_dir, res["name"], fname, folder, runs / "_reports")
         out["html_path"] = rep_dir / "report.html"
         out["report_md_path"] = run_dir / "open" / res["name"] / "report_agent.md"
@@ -111,7 +111,12 @@ def main() -> None:
     c1, c2, c3 = st.columns(3)
     c1.metric("Pha 1: số bước", f"{p1['steps']}/{p1['max_steps']}", p1["status"])
     c2.metric("Lần chạy code / lỗi", f"{p1['n_exec']} / {p1['n_exec_errors']}")
-    c3.metric("Con số không có nguồn", f"{g.get('ungrounded', '-')}/{g.get('numbers', '-')}")
+    c3.metric("Con số không có nguồn (chỉ số thô)", f"{g.get('ungrounded', '-')}/{g.get('numbers', '-')}")
+    p2 = res.get("phase2") or {}
+    if p2.get("status") == "incomplete":
+        st.warning("Phân tích chưa hoàn tất: agent chưa đủ số bước code hoặc biểu đồ; không có báo cáo 7 mục.")
+    if p2.get("cjk_flag"):
+        st.warning(f"Báo cáo có {p2['cjk_chars']} ký tự CJK (ví dụ: {p2['cjk_sample']}).")
     if out["error"]:
         st.error(f"Không có báo cáo: {out['error']}")
         return

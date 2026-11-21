@@ -143,3 +143,65 @@ def test_md_to_html_basics():
     h = R.md_to_html("## 3. Chất lượng\nDòng **đậm** và `code`.\n\n- a\n- b\n\n| x | y |\n|---|---|\n| 1 | 2 |\n<script>")
     assert "<h2>3. Chất lượng</h2>" in h and "<b>đậm</b>" in h and "<code>code</code>" in h
     assert "<ul><li>a</li><li>b</li></ul>" in h and "<td>1</td><td>2</td>" in h and "&lt;script&gt;" in h
+
+
+# --------------------------------------------------------------------------
+# open_guard (designed after seeing open-full-s42; default OFF)
+# --------------------------------------------------------------------------
+def _fig_code(name):
+    return py(f"fig = px.histogram(df, x='fare', title='{name}')\nsave_fig(fig, '{name}')\nprint('saved {name}')")
+
+
+def test_open_guard_is_off_by_default():
+    cfg = load_config(env={})
+    assert cfg.open_guard is False and (cfg.guard_min_ok_steps, cfg.guard_min_figures) == (4, 2)
+
+
+def test_open_guard_refuses_early_final_and_hides_typed_answer(tmp_path):
+    cfg = _cfg(tmp_path).replace(open_guard=True)
+    run_dir = tmp_path / "runs" / "guard"
+    OM.prepare_manifest(run_dir, cfg)
+    data_abs = repr(str((DATASETS / "real" / "titanic.csv").resolve()))
+    typed = py("answer = {'key_findings': ['4242 typed by hand'], 'cleaning': [], 'figures': []}\nprint(answer)")
+    llm = ScriptedLLM([
+        py(f"df = load_data({data_abs})\nprint(df.shape)"),
+        typed,
+        "FINAL: done",                                     # refused: 2 ok steps, 0 charts
+        _fig_code("fare_a"), _fig_code("fare_b"),
+        "FINAL: done now",                                 # accepted: 4 ok steps, 2 charts
+        REPORT,
+    ])
+    res = OM.run_open(cfg, llm, "real/titanic.csv", run_dir)
+    p1, p2 = res["phase1"], res["phase2"]
+    assert p1["status"] == "final" and p1["n_final_refused"] == 1 and p1["n_exec_ok"] == 4 and p1["n_figures"] == 2
+    refusal = llm.calls[3]["messages"][-1]["content"]
+    assert refusal.startswith("FINAL refused by the harness") and "2 code steps" in refusal and "0 charts" in refusal
+    writer = llm.calls[-1]["messages"][1]["content"]
+    assert "YOUR SUMMARY" not in writer and "key_findings" not in writer and "4242" not in writer
+    assert "code that set `answer` omitted" in writer and "CHARTS SAVED (read from the output folder" in writer
+    assert writer.count("CHART: loại=histogram") == 2
+    assert p2["status"] == "ok" and p2["answer_given_to_writer"] is False and p2["llm_calls"] == 1
+    assert "4242.5" in res["grounding"]["ungrounded_tokens"]          # typed answer is not a source any more
+
+
+def test_open_guard_unfinished_analysis_gets_no_report(tmp_path):
+    cfg = _cfg(tmp_path).replace(open_guard=True, open_max_steps=3)
+    run_dir = tmp_path / "runs" / "guard"
+    OM.prepare_manifest(run_dir, cfg)
+    data_abs = repr(str((DATASETS / "real" / "titanic.csv").resolve()))
+    llm = ScriptedLLM([py(f"df = load_data({data_abs})\nprint(df.shape)"), "FINAL: a", "FINAL: b"])
+    res = OM.run_open(cfg, llm, "real/titanic.csv", run_dir)
+    assert res["phase1"]["status"] == "max_steps" and res["phase1"]["n_final_refused"] == 2
+    assert len(llm.calls) == 3                                            # no writer call
+    p2 = res["phase2"]
+    assert p2["status"] == "incomplete" and p2["llm_calls"] == 0 and p2["sections_missing"] == list(range(1, 8))
+    md = (run_dir / "open" / res["name"] / "report_agent.md").read_text(encoding="utf-8")
+    assert md.startswith("# Phân tích chưa hoàn tất") and "max_steps" in md and "## 1." not in md
+    out = R.build_open_report(run_dir, res["name"], "real/titanic.csv", DATASETS, tmp_path / "reports")
+    judge = (out / "report_judge.md").read_text(encoding="utf-8")
+    assert judge.startswith("# Phân tích chưa hoàn tất")
+
+
+def test_cjk_flag():
+    assert OM.cjk_flag("Tương quan không đồng nghĩa với因果")["cjk_chars"] == 2
+    assert OM.cjk_flag("Dữ liệu đã được điền.")["cjk_flag"] is False

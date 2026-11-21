@@ -96,21 +96,53 @@ def writer_input_budget(cfg) -> int:
     return int((cfg.num_ctx - cfg.writer_num_predict - 200) * cfg.writer_chars_per_token)
 
 
+ANSWER_ASSIGN_RE = re.compile(r"^\s*answer\s*=", re.M)
+
+
+def without_typed_answer(steps: list[dict]) -> list[dict]:
+    """open_guard (2): the writer must not see the `answer` the model typed. In a step that assigns
+    `answer`, the code is hidden and printed lines holding the answer dict (key_findings) are removed."""
+    out = []
+    for s in steps:
+        if ANSWER_ASSIGN_RE.search(s["code"]):
+            kept = [ln for ln in s["stdout"].splitlines() if "key_findings" not in ln]
+            s = {**s, "code": "# (code that set `answer` omitted: the report uses executed output only)",
+                 "stdout": "\n".join(kept)}
+        out.append(s)
+    return out
+
+
 def build_writer_messages(cfg, file_label: str, profile: str, steps: list[dict], answer, answer_found: bool,
                           figures: list[tuple[str, dict]]) -> tuple[list[dict], dict]:
     from report import chart_card, _fig_title
-    fixed = sum(len(m["content"]) for m in P.report_writer_messages("", "", "", "", ""))
+    guard = cfg.open_guard
+    if guard:
+        steps = without_typed_answer(steps)
+    fixed = sum(len(m["content"]) for m in P.report_writer_messages("", "", "", "", "", guard=guard))
     room = writer_input_budget(cfg) - fixed - len(file_label)
     prof = truncate_middle(profile, min(3000, room // 4))
-    ans = json.dumps(answer, ensure_ascii=False, default=str) if answer_found else "(not set)"
-    ans = truncate_middle(ans, 1500)
+    if guard:
+        ans = ""                                               # not given to the writer at all
+    else:
+        ans = json.dumps(answer, ensure_ascii=False, default=str) if answer_found else "(not set)"
+        ans = truncate_middle(ans, 1500)
     charts = "\n".join(chart_card(f, _fig_title(f, name)) for name, f in figures) or "(no chart was saved)"
     charts = truncate_middle(charts, 1200)
     steps_text, cut = format_steps(steps, room - len(prof) - len(ans) - len(charts))
-    msgs = P.report_writer_messages(file_label, prof, steps_text, ans, charts)
+    msgs = P.report_writer_messages(file_label, prof, steps_text, ans, charts, guard=guard)
     info = {"prompt_chars": sum(len(m["content"]) for m in msgs), "budget_chars": writer_input_budget(cfg),
-            "steps_included": len(steps), "steps_shortened": cut, "profile_shortened": prof != profile}
+            "steps_included": len(steps), "steps_shortened": cut, "profile_shortened": prof != profile,
+            "answer_given_to_writer": not guard}
     return msgs, info
+
+
+CJK_RE = re.compile("[぀-ヿ㐀-䶿一-鿿가-힯]")
+
+
+def cjk_flag(text: str) -> dict:
+    """(4) Chinese/Japanese/Korean characters in a Vietnamese report (seen in open-full-s42)."""
+    found = CJK_RE.findall(text)
+    return {"cjk_chars": len(found), "cjk_sample": "".join(found[:20]), "cjk_flag": bool(found)}
 
 
 def clean_report(text: str) -> str:
@@ -168,8 +200,11 @@ def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None) ->
     spec = TaskSpec(name, P.OPEN_EDA_QUESTION, data_rel, P.OPEN_ANSWER_FORMAT, P.OPEN_EXTRA)
     t0 = time.perf_counter()
     res, log_path, out_dir = run_spec(ocfg, llm, spec, run_dir)
+    n_fig = len(saved_figures(out_dir))
     phase1 = {"status": res.status, "steps": res.steps, "max_steps": ocfg.max_steps, "n_exec": res.n_exec,
-              "n_exec_errors": res.n_exec_errors, "n_repeated_code": res.n_repeated_code,
+              "n_exec_ok": res.n_exec - res.n_exec_errors, "n_exec_errors": res.n_exec_errors,
+              "n_repeated_code": res.n_repeated_code, "n_figures": n_fig, "open_guard": cfg.open_guard,
+              "n_final_refused": res.n_final_refused,
               "answer_found": res.answer_found, "answer": res.answer, "final_text": res.final_text,
               "llm_tokens": res.llm_tokens, "duration_s": res.duration_s, "agent_error": res.error}
     odir = run_dir / "open" / name
@@ -179,6 +214,15 @@ def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None) ->
               "log": str(log_path.relative_to(run_dir)), "outputs": str(out_dir.relative_to(run_dir))}
     if res.status == "llm_error":                              # infrastructure: nothing to write from
         result["phase2"] = {"skipped": "phase 1 ended with an LLM outage"}
+    elif cfg.open_guard and res.status != "final":             # (3) no 7-section report from an unfinished analysis
+        notice = P.INCOMPLETE_REPORT_VI.format(status=res.status, steps=res.steps, max_steps=ocfg.max_steps,
+                                               n_ok=phase1["n_exec_ok"], n_fig=n_fig)
+        (odir / "report_agent.md").write_text(notice, encoding="utf-8", newline="\n")
+        result["phase2"] = {"status": "incomplete", "llm_calls": 0, "code_executed": False,
+                            "note": "open_guard: phase 1 did not end with FINAL, so no report was written",
+                            "sections_found": [], "sections_missing": list(range(1, 8)), **cjk_flag(notice)}
+        with open(log_path, "a", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps({"ts": _now(), "event": "phase2", **result["phase2"]}, ensure_ascii=False) + "\n")
     else:
         profile = profile_file(Path(cfg.datasets_dir) / data_rel, max_chars=cfg.profile_max_chars) \
             if cfg.profiling else "(profiling disabled)"
@@ -203,9 +247,11 @@ def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None) ->
                           prompt_tokens=out.prompt_tokens, completion_tokens=out.completion_tokens,
                           done_reason=out.done_reason, reply_truncated=out.done_reason == "length",
                           context_full=used >= cfg.num_ctx, sections_found=sections,
-                          sections_missing=[n for n in range(1, 8) if n not in sections], report_chars=len(report_md))
-            source = "\n".join([profile, json.dumps(res.answer, ensure_ascii=False, default=str)]
-                               + [s["stdout"] for s in steps])
+                          sections_missing=[n for n in range(1, 8) if n not in sections], report_chars=len(report_md),
+                          **cjk_flag(report_md))
+            used_steps = without_typed_answer(steps) if cfg.open_guard else steps
+            typed = [] if cfg.open_guard else [json.dumps(res.answer, ensure_ascii=False, default=str)]
+            source = "\n".join([profile] + typed + [s["stdout"] for s in used_steps])
             result["grounding"] = grounding(report_md, source)
         result["phase2"] = phase2
         with open(log_path, "a", encoding="utf-8", newline="\n") as f:   # phase 2 in the same task log
@@ -261,16 +307,17 @@ def main(argv: list[str] | None = None) -> int:
         done = run_dir / "open" / name / "open_result.json"
         if done.exists() and not args.force:
             prev = json.loads(done.read_text(encoding="utf-8"))
-            if (prev.get("phase2") or {}).get("status") == "ok":
+            if (prev.get("phase2") or {}).get("status") in ("ok", "incomplete"):
                 print(f"{name}: already done, skipped")
                 continue
         r = run_open(cfg, llm, data_rel, run_dir, name)
         p1, p2, g = r["phase1"], r["phase2"] or {}, r["grounding"] or {}
-        print(f"{name}: phase1 {p1['status']} steps={p1['steps']} exec={p1['n_exec']} errors={p1['n_exec_errors']} | "
+        print(f"{name}: phase1 {p1['status']} steps={p1['steps']} exec={p1['n_exec']} errors={p1['n_exec_errors']} "
+              f"figures={p1['n_figures']} refused={p1['n_final_refused']} | "
               f"phase2 {p2.get('status', p2.get('skipped'))} sections_missing={p2.get('sections_missing')} "
-              f"truncated={p2.get('reply_truncated')} | numbers={g.get('numbers')} ungrounded={g.get('ungrounded')} "
-              f"| {r['total_duration_s']}s")
-        if p2.get("status") != "ok":
+              f"truncated={p2.get('reply_truncated')} cjk={p2.get('cjk_chars')} | numbers={g.get('numbers')} "
+              f"ungrounded={g.get('ungrounded')} | {r['total_duration_s']}s")
+        if p2.get("status") not in ("ok", "incomplete"):
             failed += 1
             if p1["status"] == "llm_error" or p2.get("status") == "llm_error":
                 print("LLM outage: stopping; rerun the same command to resume", file=sys.stderr)

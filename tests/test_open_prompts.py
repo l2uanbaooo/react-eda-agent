@@ -39,3 +39,13 @@ def test_writer_prompt_filled_in_one_pass():
     user = msgs[1]["content"]
     assert "PROFILE {x}" in user and "-> {steps}" in user              # braces in values kept verbatim
     assert all("{" + s + "}" not in user.replace("-> {steps}", "") for s in P.REPORT_SLOTS)
+
+
+def test_guard_writer_template_has_no_typed_answer():
+    t = P.REPORT_WRITER_TEMPLATE_GUARD
+    assert "{answer}" not in t and "YOUR SUMMARY" not in t and "CHARTS SAVED (read from the output folder" in t
+    assert all(f"## {s}" in t for s in SECTIONS_1_7)
+    msgs = P.report_writer_messages("a.csv", "prof", "steps", "TYPED 4242", "cards", guard=True)
+    assert "TYPED 4242" not in msgs[1]["content"]
+    r = P.open_guard_refusal(2, 4, 0, 2)
+    assert "2 code steps" in r and "at least 4" in r and "0 charts" in r

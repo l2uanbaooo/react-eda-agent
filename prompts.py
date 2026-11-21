@@ -248,10 +248,37 @@ Write the report now, starting with "## 1. Tổng quan dataset"."""
 
 REPORT_SLOTS = ("file", "profile", "steps", "answer", "charts")
 
+# open_guard (designed after seeing open-full-s42; eval/open_guard_registration.md).
+# (2) the writer gets NO `answer` typed by the model: only executed output and the chart files.
+REPORT_WRITER_TEMPLATE_GUARD = (
+    REPORT_WRITER_TEMPLATE
+    .replace("Use only facts and numbers that appear in the ANALYSIS OUTPUT, the DATA PROFILE or YOUR SUMMARY below.",
+             "Use only facts and numbers that appear in the ANALYSIS OUTPUT or the DATA PROFILE below.")
+    .replace("YOUR SUMMARY (the value of `answer` at the end of the analysis):\n{answer}\n\n", "")
+    .replace("CHARTS YOU SAVED:", "CHARTS SAVED (read from the output folder; describe only these):")
+)
 
-def report_writer_messages(file: str, profile: str, steps: str, answer: str, charts: str) -> list[dict]:
+OPEN_GUARD_REFUSAL = ("FINAL refused by the harness: so far {n_ok} code steps ran successfully (at least {need_ok} are "
+                      "required) and {n_fig} charts were saved with save_fig (at least {need_fig} are required). "
+                      "The analysis is not finished. Continue with ONE ```python code block.")
+
+INCOMPLETE_REPORT_VI = """# Phân tích chưa hoàn tất
+
+Pha phân tích kết thúc với trạng thái `{status}` sau {steps}/{max_steps} bước: {n_ok} bước code chạy thành công, {n_fig} biểu đồ đã lưu.
+Báo cáo 7 mục không được viết vì phân tích chưa hoàn tất; không có kết luận nào được rút ra từ lần chạy này.
+"""
+
+
+def open_guard_refusal(n_ok: int, need_ok: int, n_fig: int, need_fig: int) -> str:
+    return OPEN_GUARD_REFUSAL.format(n_ok=n_ok, need_ok=need_ok, n_fig=n_fig, need_fig=need_fig)
+
+
+def report_writer_messages(file: str, profile: str, steps: str, answer: str, charts: str,
+                           guard: bool = False) -> list[dict]:
     """Phase 2 prompt. Slots are filled in ONE pass (no str.format: the data contains braces,
-    and a value that happens to contain "{steps}" must not be substituted again)."""
+    and a value that happens to contain "{steps}" must not be substituted again).
+    guard=True: the open_guard template, which has no {answer} slot."""
     values = dict(zip(REPORT_SLOTS, (file, profile, steps, answer, charts)))
-    text = re.sub(r"\{(" + "|".join(REPORT_SLOTS) + r")\}", lambda m: values[m.group(1)], REPORT_WRITER_TEMPLATE)
+    template = REPORT_WRITER_TEMPLATE_GUARD if guard else REPORT_WRITER_TEMPLATE
+    text = re.sub(r"\{(" + "|".join(REPORT_SLOTS) + r")\}", lambda m: values[m.group(1)], template)
     return [{"role": "system", "content": REPORT_WRITER_SYSTEM}, {"role": "user", "content": text}]
