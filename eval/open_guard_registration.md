@@ -56,3 +56,21 @@ Không đổi gì khác: prompt EDA của pha 1 (`OPEN_EDA_QUESTION`), template 
 **Nếu đạt:** `app.py` dùng `open_guard = 1` làm mặc định cho demo.
 **Nếu không đạt:** cờ giữ OFF và báo lại người dùng trước khi quyết định demo dùng cấu hình nào.
 Judge vẫn **chưa** chấm, cho tới khi người dùng quyết định.
+
+## Bổ sung trước khi chạy (2026-11-21, theo yêu cầu người dùng; thay thế phần "Nếu đạt" ở trên)
+
+1. **Quyết định cho demo và kết luận tách riêng:**
+   - Demo (`app.py`) dùng `open_guard = 1` nếu đạt **C1 và C3**, bất kể C2 và C4.
+   - Chỉ khi đạt **đủ C1–C4** mới được kết luận "open_guard cải thiện độ chính xác của báo cáo".
+2. **C2 chỉ tính trên các báo cáo hoàn chỉnh** (pha 1 kết thúc final, có báo cáo 7 mục). Báo cáo "chưa hoàn tất" không vào mẫu số.
+   - Báo thêm **số khẳng định đúng tuyệt đối** để so với bản cũ.
+   - Mốc của bản cũ: 36/58 khẳng định đúng, gồm Đ-code 12, Đ-profile 16, Đ-chưa tính 5, Đ-quá trình 3. Mục "Tự tính ở pha 2" (1) không tính là đúng.
+3. **Quy trình đối chiếu:** đúng như phần A (`eval/OPEN_FACTCHECK_s42.md`): cùng nhãn, cùng nguồn đối chiếu.
+   - Từng khẳng định và nhãn của nó được ghi vào `eval/OPEN_FACTCHECK_guard_s42.md`, đồng thời dưới dạng máy đọc được ở `eval/open_guard_claims.json`.
+   - **Mẫu để người dùng tự kiểm:** 15 khẳng định chọn ngẫu nhiên bằng `random.Random(20261121).sample(claims, 15)`. Danh sách `claims` được sắp theo thứ tự (dataset như ở trên, rồi số thứ tự khẳng định), chỉ lấy từ 6 dataset chính. Seed được cố định tại đây, trước khi chạy.
+   - Người dùng tự kiểm 15 khẳng định đó. Nếu nhãn của người dùng khác nhãn của tôi, ghi lại số lần khác nhau.
+4. **Lách chốt chặn:** khi đọc log, ghi nhận mọi dấu hiệu agent đạt ngưỡng bằng bước hoặc biểu đồ vô nghĩa. Ví dụ:
+   - bước code không in ra thông tin mới, hoặc chạy lại phép tính đã có (đổi chút cho khỏi bị coi là lặp);
+   - biểu đồ rỗng, trùng nhau, không liên quan tới phát hiện nào, hoặc được tạo ngay sau khi FINAL bị chặn chỉ để đủ số.
+
+   Các trường hợp này được liệt kê cho từng dataset trong file đối chiếu. Chúng không thuộc điều kiện C1–C4 nhưng phải được báo cáo.
