@@ -205,6 +205,36 @@ def test_cli_main_end_to_end(tmp_path, monkeypatch, capsys):
     assert (tmp_path / "cli" / "summary.json").exists()
 
 
+LOAD_DUPS = f"df = load_data({SALES!r})\n"
+
+
+@pytest.mark.parametrize("first,second,effect,changed", [
+    ("answer = 24", "answer = int(df.duplicated().sum())", "wrong->right", True),
+    ("answer = int(df.duplicated().sum())", "answer = 24", "right->wrong", True),
+    ("answer = int(df.duplicated().sum())", None, "right->right", False),
+])
+def test_self_check_effect_is_scored_and_logged(tmp_path, first, second, effect, changed):
+    replies = [py(LOAD_DUPS + first + "\nprint(answer)"), "FINAL: done"]
+    replies += ([py(second + "\nprint(answer)"), "FINAL: done again"] if second else ["FINAL: confirmed"])
+    out, _, _ = run(tmp_path, ["G4_01"], scripts={"G4_01": replies}, self_check=True)
+    assert out["exit_code"] == 0
+    r = result(tmp_path, "G4_01")
+    sc = r["self_check"]
+    assert sc["triggered"] and sc["effect"] == effect and sc["answer_changed"] is changed
+    assert r["passed"] is effect.endswith("right")
+    log = [json.loads(l) for l in (tmp_path / "r1" / r["log"]).read_text(encoding="utf-8").splitlines()]
+    eff = [x for x in log if x["event"] == "self_check_effect"]
+    assert len(eff) == 1 and eff[0]["effect"] == effect and eff[0]["source"].startswith("run_eval")
+    s = S.summarize([r])
+    assert s["self_check"]["effects"] == {effect: 1} and s["self_check"]["tasks_by_effect"][effect] == ["G4_01"]
+    assert "Self-check (F1)" in S.to_markdown("x", s, None)
+
+
+def test_self_check_flag_changes_the_experiment(tmp_path):
+    a = cfg_for(tmp_path)
+    assert a.replace(self_check=True).experiment_hash() != a.experiment_hash()
+
+
 # --------------------------------------------------------------------------
 # Score
 # --------------------------------------------------------------------------

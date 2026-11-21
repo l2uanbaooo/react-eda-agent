@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import sys
 import time
 import uuid
@@ -93,6 +94,7 @@ class AgentResult:
     n_exec_errors: int = 0
     n_format_errors: int = 0
     n_repeated_code: int = 0     # identical code re-sent after a successful run (not re-executed)
+    self_check: dict = field(default_factory=dict)   # F1: pre-check answer, whether it changed
     incidents: list = field(default_factory=list)
     max_consecutive_errors: int = 0
     successful_code: list = field(default_factory=list)
@@ -104,6 +106,19 @@ class AgentResult:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+def _snapshot_outputs(output_dir: Path) -> str | None:
+    """Copy the figures that exist at the first FINAL, so the harness can score
+    the answer as it was BEFORE the self-check (sandbox writes nothing here)."""
+    files = [p for p in Path(output_dir).iterdir() if p.is_file()]
+    if not files:
+        return None
+    dst = Path(output_dir) / "_pre_self_check"
+    dst.mkdir(exist_ok=True)
+    for p in files:
+        shutil.copy2(p, dst / p.name)
+    return str(dst)
 
 
 @dataclass
@@ -152,7 +167,7 @@ class ReActAgent:
         steps: list[_Step] = []
         consecutive = format_errors = 0
         exec_ok: list[bool] = []
-        last_ok_code, status = None, P.answer_status(False, None)
+        last_ok_code, status, checked = None, P.answer_status(False, None), False
         for i in range(1, cfg.max_steps + 1):
             res.steps = i
             msgs = self._messages(system, task, steps)
@@ -171,6 +186,18 @@ class ReActAgent:
                            "prompt_chars": sum(len(m["content"]) for m in msgs)}}
             if act.kind == "final":
                 found, value, err = self.sandbox.get_answer()
+                if cfg.self_check and not checked:  # F1: once per task, counts toward max_steps
+                    checked = True
+                    if i < cfg.max_steps:
+                        res.self_check = {"triggered": True, "step": i, "pre_answer_found": found and err is None,
+                                          "pre_answer": value, "pre_final_text": act.final_text,
+                                          "pre_outputs": _snapshot_outputs(self.sandbox.output_dir)}
+                        self.log.log("step", **rec, final_text=act.final_text, answer=value, self_check="requested")
+                        prompt = P.self_check_prompt(question, answer_format, extra,
+                                                     P.answer_status(found and err is None, value))
+                        steps.append(_Step(out.text, act, prompt, f"step {i}: proposed FINAL; self-check requested"))
+                        continue
+                    res.self_check = {"triggered": False, "skipped": "FINAL at the last step"}
                 res.status, res.final_text = "final", act.final_text
                 res.answer_found, res.answer, res.answer_error = found and err is None, value, err
                 self.log.log("step", **rec, final_text=act.final_text, answer_found=res.answer_found,
@@ -229,6 +256,12 @@ class ReActAgent:
         for inc in res.incidents:  # recovered = an OK execution within the next max_retries executions
             nxt = exec_ok[inc["exec"]: inc["exec"] + cfg.max_retries]
             inc["recovered"] = any(nxt)
+        if res.self_check.get("triggered"):
+            sc = res.self_check
+            sc["answer_changed"] = (res.answer_found, res.answer) != (sc["pre_answer_found"], sc["pre_answer"])
+            sc["ended_with_final"] = res.status == "final"
+            self.log.log("self_check_result", pre_answer=sc["pre_answer"], post_answer=res.answer,
+                         answer_changed=sc["answer_changed"], status=res.status)
         res.duration_s = round(time.perf_counter() - t0, 3)
         self.log.log("end", **{k: v for k, v in res.to_dict().items() if k != "successful_code"})
         return res

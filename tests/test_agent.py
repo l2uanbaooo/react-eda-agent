@@ -296,6 +296,74 @@ def test_execution_goes_through_the_langchain_tool(box, monkeypatch):
     assert ag.tool.name == "python_repl" and calls == [{"code": "answer = 3"}] and res.answer == 3
 
 
+# --------------------------------------------------------------------------
+# F1 self-check (flag `self_check`, default OFF)
+# --------------------------------------------------------------------------
+import prompts as P  # noqa: E402
+
+
+def test_self_check_is_off_by_default(box):
+    assert BASE.self_check is False
+    res, llm = run(box, [py("answer = 25"), "FINAL: 25"])
+    assert len(llm.calls) == 2 and res.self_check == {}
+    assert all("SELF-CHECK" not in m["content"] for call in llm.calls for m in call)
+
+
+def test_self_check_runs_once_and_uses_only_the_task(box, tmp_path):
+    res, llm = run(box, [py("answer = 25\nprint(answer)"), "FINAL: 25", "FINAL: confirmed, 25"], tmp_path,
+                   question="How many duplicate rows?", fmt="an integer", extra="", self_check=True)
+    assert res.status == "final" and res.answer == 25 and len(llm.calls) == 3 and res.steps == 3
+    prompt = last_user(llm, 2)
+    assert prompt == P.self_check_prompt("How many duplicate rows?", "an integer", "",
+                                         "`answer` is currently set to: 25")
+    sc = res.self_check
+    assert sc["triggered"] and sc["step"] == 2 and sc["pre_answer"] == 25 and sc["answer_changed"] is False
+    events = [json.loads(l)["event"] for l in (tmp_path / "log.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert events.count("self_check_result") == 1
+
+
+def test_self_check_prompt_template_has_no_hidden_content():
+    p = P.self_check_prompt("Q?", "a number", "Save it with save_fig(fig, 'x').", "`answer` is not set yet.")
+    variable_parts = ["Q?", "a number", "Save it with save_fig(fig, 'x').", "`answer` is not set yet."]
+    rest = p
+    for part in variable_parts:
+        rest = rest.replace(part, "")
+    fixed = P.SELF_CHECK_TEMPLATE.format(question="", answer_format="", extra="\n", status="")
+    assert rest == fixed            # nothing but the task text, the agent's own answer and the fixed template
+
+
+def test_self_check_can_change_the_answer_once(box):
+    replies = [py("answer = 24"), "FINAL: 24", py("answer = 25\nprint(answer)"), "FINAL: 25"]
+    res, llm = run(box, replies, self_check=True)
+    assert res.status == "final" and res.answer == 25 and len(llm.calls) == 4
+    assert res.self_check["pre_answer"] == 24 and res.self_check["answer_changed"] is True
+    assert sum("SELF-CHECK" in call[-1]["content"] for call in llm.calls) == 1   # only once
+
+
+def test_self_check_counts_toward_max_steps(box):
+    res, llm = run(box, [py("answer = 1"), "FINAL: 1", py("answer = 2")], self_check=True, max_steps=3)
+    assert res.status == "max_steps" and len(llm.calls) == 3
+    assert res.self_check["triggered"] and res.self_check["ended_with_final"] is False
+
+
+def test_self_check_skipped_when_final_is_the_last_step(box):
+    res, llm = run(box, [py("answer = 1"), "FINAL: 1"], self_check=True, max_steps=2)
+    assert res.status == "final" and len(llm.calls) == 2
+    assert res.self_check == {"triggered": False, "skipped": "FINAL at the last step"}
+
+
+def test_self_check_snapshots_figures_before_the_check(tmp_path):
+    cfg = BASE.replace(runs_dir=str(tmp_path), self_check=True)
+    save = (f"df = load_data({str(DATASETS / SALES)!r}).drop_duplicates()\n"
+            "m = df.groupby(df['order_date'].str[:7])['revenue'].sum().reset_index()\n"
+            "fig = px.line(m, x='order_date', y='revenue')\nsave_fig(fig, 'monthly_revenue')\n"
+            "answer = 'monthly_revenue'")
+    llm = ScriptedLLM([py(save), "FINAL: saved", "FINAL: saved, checked"])
+    res, _, out_dir = run_spec(cfg, llm, spec_from_task(TASKS["G5_01"]), tmp_path / "r")
+    assert res.self_check["pre_outputs"] and (out_dir / "_pre_self_check" / "monthly_revenue.json").exists()
+    assert "Build the chart with plotly, save it with save_fig(fig, 'monthly_revenue')" in llm.calls[2][-1]["content"]
+
+
 def test_react_loop_stays_small():
     src = inspect.getsource(ReActAgent)
     assert src.count("\n") <= 200, "the hand-written ReAct loop should stay ~150-200 lines"

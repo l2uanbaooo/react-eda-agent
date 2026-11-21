@@ -170,6 +170,15 @@ def summarize(results: list[dict], lint: dict | None = None) -> dict:
             "top_pylint_messages": Counter({k: n for v in vals for k, n in v["pylint_messages"]}).most_common(8),
         }
 
+    sc = [r["self_check"] for r in scored if r.get("self_check")]
+    s["self_check"] = {
+        "triggered": sum(1 for x in sc if x.get("triggered")),
+        "skipped_last_step": sum(1 for x in sc if x.get("skipped")),
+        "answer_changed": sum(1 for x in sc if x.get("answer_changed")),
+        "effects": dict(sorted(Counter(x["effect"] for x in sc if x.get("effect")).items())),
+        "tasks_by_effect": {e: sorted(r["task_id"] for r in scored if (r.get("self_check") or {}).get("effect") == e)
+                            for e in sorted({x["effect"] for x in sc if x.get("effect")})},
+    }
     s["duration_s_total"] = round(sum(r["duration_s"] for r in results), 1)
     s["llm_tokens_total"] = {k: sum(r["llm_tokens"].get(k, 0) for r in results) for k in ("prompt", "completion")}
     s["sandboxes"] = sorted({r["sandbox"] for r in results})
@@ -232,6 +241,11 @@ def to_markdown(run_id: str, s: dict, manifest: dict | None) -> str:
     if "E3_lint" in s:
         lines.append(f"| pylint score (mean, 0-10) | {s['E3_lint']['pylint_score_mean']} | |")
         lines.append(f"| ruff F findings (total) | {s['E3_lint']['ruff_F_total']} | |")
+    if s["self_check"]["triggered"] or s["self_check"]["skipped_last_step"]:
+        x = s["self_check"]
+        lines += ["", f"Self-check (F1): triggered {x['triggered']}, skipped at last step {x['skipped_last_step']}, "
+                      f"answer changed {x['answer_changed']}; effects {x['effects']}",
+                  f"Tasks by effect: {x['tasks_by_effect']}"]
     lines += ["", "## By group", "", "| Group | Completion |", "|---|---|"]
     lines += [f"| {g} | {_fmt_rate(v)} |" for g, v in s["K1_by_group"].items()]
     lines += ["", "## Error codes (tasks / occurrences)", ""]

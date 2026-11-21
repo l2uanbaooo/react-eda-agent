@@ -72,6 +72,8 @@ class Config:
     obs_max_chars: int = 2000
     profile_max_chars: int = 6000
     history_keep_steps: int = 4            # recent steps kept verbatim; older ones summarised
+    # GD6 fixes, each behind its own flag (OFF = behaviour of the ablation runs)
+    self_check: bool = False               # F1: one self-check turn before the first FINAL
 
     # ---- Eval runner (GD5) ----
     eval_outage_wait_s: float = 60.0       # after an LLM outage: wait, then health-check

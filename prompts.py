@@ -134,6 +134,27 @@ def fix_prompt(code: str, error: str | None, traceback_tail: str, attempt: int, 
     return "\n".join(parts)
 
 
+SELF_CHECK_TEMPLATE = """SELF-CHECK (asked once per task): before finishing, re-read the task and verify your work.
+
+TASK (verbatim): {question}
+REQUIRED ANSWER FORMAT: set the variable `answer` to {answer_format}.{extra}
+{status}
+
+Check every point:
+1. Each explicit requirement of the task is satisfied by the code you ran: which file, sheet or rules to use; filters and cleaning steps; definitions (for example missing versus invalid); which rows a statistic is computed on; rounding.
+2. Each value in `answer` was computed by code whose output you saw. No value was typed by hand or guessed.
+3. `answer` has exactly the required format and Python type (for example a dict, not a JSON string) with the requested keys.
+4. Every action the task requires was done (for example saving the chart with save_fig).
+If anything is wrong or not verified, send ONE ```python code block that fixes it and assigns `answer` again.
+If everything is correct, reply FINAL: with your conclusion."""
+
+
+def self_check_prompt(question: str, answer_format: str, extra: str, status: str) -> str:
+    """Built ONLY from the task statement and the agent's own current `answer`."""
+    return SELF_CHECK_TEMPLATE.format(question=question, answer_format=answer_format,
+                                      extra=f"\n{extra}" if extra else "", status=status)
+
+
 def history_summary(lines: list[str]) -> str:
     return ("EARLIER STEPS (summarised to save space; variables created by successful steps still exist):\n"
             + "\n".join(lines))

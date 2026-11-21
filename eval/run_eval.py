@@ -162,12 +162,39 @@ def error_codes(res, source: str) -> dict:
     return codes
 
 
+def score_self_check(task: dict, res, chk, gt: dict, out_dir: Path, log_path: Path) -> dict | None:
+    """F1: score the answer as it was at the first FINAL (before the self-check)
+    and after it; record the transition in the result AND in the task log."""
+    sc = dict(res.self_check or {})
+    if not sc.get("triggered"):
+        return sc or None
+    if sc["pre_answer_found"]:
+        pre_answer = sc["pre_answer"]
+    else:
+        found, value, _ = C.extract_answer_from_final(sc["pre_final_text"], task["checker"])
+        pre_answer = value if found else C.NO_ANSWER
+    pre_dir = Path(sc["pre_outputs"]) if sc.get("pre_outputs") else out_dir / "_pre_self_check_empty"
+    pre = C.check(task, pre_answer, gt, final_text=sc["pre_final_text"], artifacts_dir=pre_dir)
+    post_label = "no_final" if res.status != "final" else ("right" if chk and chk.passed else "wrong")
+    sc.update(pre_passed=pre.passed, pre_reason=pre.reason,
+              effect=f"{'right' if pre.passed else 'wrong'}->{post_label}")
+    sc["pre_outputs"] = str(Path(sc["pre_outputs"]).relative_to(out_dir.parent.parent)) if sc.get("pre_outputs") else None
+    with open(log_path, "a", encoding="utf-8", newline="\n") as f:  # written by the harness, not the agent
+        f.write(json.dumps({"ts": _now(), "event": "self_check_effect", "source": "run_eval (uses ground truth)",
+                            "task_id": task["id"], "effect": sc["effect"], "answer_changed": sc["answer_changed"],
+                            "pre_answer": sc["pre_answer"], "post_answer": res.answer,
+                            "pre_reason": pre.reason, "post_reason": chk.reason if chk else None},
+                           ensure_ascii=False, default=str) + "\n")
+    return sc
+
+
 def evaluate_task(cfg, llm, task: dict, run_dir: Path, gt: dict, git: dict | None = None) -> dict:
     t0 = time.perf_counter()
     res, log_path, out_dir = run_spec(cfg, llm, spec_from_task(task), run_dir)
     infra = res.status == "llm_error"
     answer, source = resolve_answer(task, res)
     chk = None if infra else C.check(task, answer, gt, final_text=res.final_text, artifacts_dir=out_dir)
+    self_check = None if infra else score_self_check(task, res, chk, gt, out_dir, log_path)
     return {
         "task_id": task["id"], "group": task["group"], "checker": task["checker"],
         "chatgpt_subset": bool(task.get("chatgpt_subset")),
@@ -180,6 +207,7 @@ def evaluate_task(cfg, llm, task: dict, run_dir: Path, gt: dict, git: dict | Non
         "incidents": res.incidents, "steps": res.steps, "n_exec": res.n_exec,
         "n_exec_errors": res.n_exec_errors, "n_format_errors": res.n_format_errors,
         "n_repeated_code": res.n_repeated_code, "max_consecutive_errors": res.max_consecutive_errors,
+        "self_check": self_check,
         "lessons": res.lessons, "successful_code": res.successful_code,
         "llm_tokens": res.llm_tokens, "duration_s": round(time.perf_counter() - t0, 3),
         "agent_duration_s": res.duration_s, "agent_error": res.error,
