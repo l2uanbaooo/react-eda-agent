@@ -398,16 +398,29 @@ def test_chatgpt_template_build_and_overwrite_guard(tmp_path):
     out = tmp_path / "chatgpt_results.xlsx"
     T.build(out)
     wb = load_workbook(out)
-    assert wb.sheetnames == ["results", "checklist_agent", "instructions"]
+    assert wb.sheetnames == ["results", "hard_results", "checklist_agent", "instructions"]
     ws = wb["results"]
     header = [c.value for c in ws[1]]
-    assert header == T.RESULT_COLS
+    assert header == T.RESULT_COLS and "checker_result" not in header and "transcript" in header
     rows = list(ws.iter_rows(min_row=2, values_only=True))
     assert len(rows) == 12
     assert sorted(r[1] for r in rows) == sorted(GROUPS * 2)
+    # post-hoc hard tasks: separate sheet, never overlapping the pre-registered 12
+    hard = [r[0] for r in wb["hard_results"].iter_rows(min_row=2, values_only=True)]
+    assert hard == ["G2_06", "G4_03", "G4_04", "G6_02", "G6_03"] and not set(hard) & {r[0] for r in rows}
+    # agent G5 charts: one row per plot task x full run, with the figure to open
+    ck = list(wb["checklist_agent"].iter_rows(min_row=2, values_only=True))
+    assert [(r[0], r[1]) for r in ck] == [(t, run) for t in ("G5_01", "G5_03") for run in T.AGENT_RUNS]
+    assert ck[0][2] == "runs/abl-full-v1/outputs/G5_01/monthly_revenue.html"
     # simulate a manual entry, then a re-run must refuse to overwrite
     ws.cell(row=2, column=header.index("answer_line") + 1, value="ANSWER_JSON: 1")
     wb.save(out)
     with pytest.raises(FileExistsError):
         T.build(out)
     T.build(out, force=True)
+    # a checklist entry for the agent is manual data too
+    wb = load_workbook(out)
+    wb["checklist_agent"].cell(row=2, column=4, value="1")
+    wb.save(out)
+    with pytest.raises(FileExistsError):
+        T.build(out)

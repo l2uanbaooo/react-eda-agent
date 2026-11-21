@@ -279,10 +279,14 @@ File được sinh tự động ở GĐ2 (sheet `results` điền sẵn 5 cột 
 | `n_visible_errors` | tay | `1` | số lần code ChatGPT báo lỗi rồi tự chạy lại (đối chiếu với retry của agent) |
 | `c1`…`c6` | tay (chỉ G5) | `1` / `0` | checklist 11.5 |
 | `screenshot` | tay | `G2_03.png` | |
+| `transcript` | tay | `G2_03.md` | toàn bộ câu trả lời (chữ + code ChatGPT đã chạy), lưu `eval/chatgpt_transcripts/<task_id>.md` |
 | `notes` | tay | | bất thường (ChatGPT hỏi lại, từ chối, hết lượt...) |
-| `checker_result` | `score.py` | `PASS` / `FAIL` / `NO_ANSWER` | không điền tay |
 
-Sheet thứ hai `checklist_agent` có cùng cột `c1`…`c6` cho 12 task của agent (chỉ G5 cần điền), để chấm tay agent bằng cùng checklist.
+Kết quả chấm (`PASS` / `FAIL` / `NO_ANSWER` / `NOT_RUN`) do `eval/score_chatgpt.py` ghi ra `eval/chatgpt_compare.md` và `.json`; workbook không bị ghi lại.
+
+Sheet `checklist_agent`: mỗi dòng là một biểu đồ G5 của agent (G5_01, G5_03 × 3 run full), kèm đường dẫn `figure_html`, để chấm tay agent bằng cùng checklist **trước** khi xem kết quả ChatGPT.
+
+Sheet `hard_results` (thêm sau GĐ6, đăng ký ở `eval/chatgpt_hard_subset.json` trước khi chạy ChatGPT): 5 task được chọn **sau khi thấy agent sai** (G2_06, G4_03, G4_04, G6_02, G6_03). Cùng giao thức, chỉ dùng để phân tích lỗi (ChatGPT có mắc S1–S5 không), không gộp vào tỉ lệ so sánh chính.
 
 ### 11.5 Checklist biểu đồ nhóm 5 (áp dụng giống nhau cho agent và ChatGPT)
 
