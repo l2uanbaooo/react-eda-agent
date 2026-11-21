@@ -1,0 +1,516 @@
+{
+ "meta": {
+  "judge_model": "qwen2.5:14b-instruct",
+  "temperature": 0.0,
+  "prompt_file": "eval/judge_prompt.txt",
+  "repeats": 2
+ },
+ "results": {
+  "open-lite-s42_synthetic_eu_sales_csv#1": {
+   "report_id": "open-lite-s42_synthetic_eu_sales_csv",
+   "set": "open-lite-s42",
+   "repeat": 1,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\"c1\": 5, \"c2\": 3, \"c3\": 5, \"c4\": 5, \"c5\": 1, \"c6\": 5, \"comment\": \"Report provides a comprehensive data description and descriptive statistics, discusses variable relationships appropriately, and offers concrete recommendations. However, it lacks data quality issues beyond missing values and does not include any charts.\"}",
+     "duration_s": 8.6
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 3,
+    "c3": 5,
+    "c4": 5,
+    "c5": 1,
+    "c6": 5,
+    "comment": "Report provides a comprehensive data description and descriptive statistics, discusses variable relationships appropriately, and offers concrete recommendations. However, it lacks data quality issues beyond missing values and does not include any charts."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:01:01+00:00"
+  },
+  "open-lite-s42_synthetic_eu_sales_csv#2": {
+   "report_id": "open-lite-s42_synthetic_eu_sales_csv",
+   "set": "open-lite-s42",
+   "repeat": 2,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\"c1\": 5, \"c2\": 3, \"c3\": 5, \"c4\": 5, \"c5\": 1, \"c6\": 5, \"comment\": \"Report provides a comprehensive data description and descriptive statistics, discusses variable relationships appropriately, and offers concrete recommendations. However, it lacks data quality issues beyond missing values and does not include any charts.\"}",
+     "duration_s": 5.3
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 3,
+    "c3": 5,
+    "c4": 5,
+    "c5": 1,
+    "c6": 5,
+    "comment": "Report provides a comprehensive data description and descriptive statistics, discusses variable relationships appropriately, and offers concrete recommendations. However, it lacks data quality issues beyond missing values and does not include any charts."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:01:07+00:00"
+  },
+  "open-lite-s42_synthetic_hr_xlsx#1": {
+   "report_id": "open-lite-s42_synthetic_hr_xlsx",
+   "set": "open-lite-s42",
+   "repeat": 1,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\"c1\": 5, \"c2\": 5, \"c3\": 5, \"c4\": 5, \"c5\": 1, \"c6\": 5, \"comment\": \"Report excels in data description, quality, statistics, and relationships. However, it lacks charts and their insights. Conclusions and recommendations are well-supported and specific.\"}",
+     "duration_s": 7.4
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 5,
+    "c3": 5,
+    "c4": 5,
+    "c5": 1,
+    "c6": 5,
+    "comment": "Report excels in data description, quality, statistics, and relationships. However, it lacks charts and their insights. Conclusions and recommendations are well-supported and specific."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:01:14+00:00"
+  },
+  "open-lite-s42_synthetic_hr_xlsx#2": {
+   "report_id": "open-lite-s42_synthetic_hr_xlsx",
+   "set": "open-lite-s42",
+   "repeat": 2,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\"c1\": 5, \"c2\": 5, \"c3\": 5, \"c4\": 5, \"c5\": 1, \"c6\": 5, \"comment\": \"Report excels in data description, quality, statistics, and relationships. However, it lacks charts and their insights. Conclusions and recommendations are well-supported and specific.\"}",
+     "duration_s": 5.7
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 5,
+    "c3": 5,
+    "c4": 5,
+    "c5": 1,
+    "c6": 5,
+    "comment": "Report excels in data description, quality, statistics, and relationships. However, it lacks charts and their insights. Conclusions and recommendations are well-supported and specific."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:01:20+00:00"
+  },
+  "open-lite-s42_synthetic_sales_csv#1": {
+   "report_id": "open-lite-s42_synthetic_sales_csv",
+   "set": "open-lite-s42",
+   "repeat": 1,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\"c1\": 5, \"c2\": 5, \"c3\": 5, \"c4\": 5, \"c5\": 5, \"c6\": 5, \"comment\": \"Report covers all sections comprehensively and accurately, with clear descriptions, quantified data quality issues, relevant statistics, quantified relationships, suitable charts, and supported conclusions with recommendations.\"}",
+     "duration_s": 8.4
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 5,
+    "c3": 5,
+    "c4": 5,
+    "c5": 5,
+    "c6": 5,
+    "comment": "Report covers all sections comprehensively and accurately, with clear descriptions, quantified data quality issues, relevant statistics, quantified relationships, suitable charts, and supported conclusions with recommendations."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:01:28+00:00"
+  },
+  "open-lite-s42_synthetic_sales_csv#2": {
+   "report_id": "open-lite-s42_synthetic_sales_csv",
+   "set": "open-lite-s42",
+   "repeat": 2,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\"c1\": 5, \"c2\": 5, \"c3\": 5, \"c4\": 5, \"c5\": 5, \"c6\": 5, \"comment\": \"Report covers all sections comprehensively and accurately, with clear descriptions, statistics, and insights.\"}",
+     "duration_s": 4.5
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 5,
+    "c3": 5,
+    "c4": 5,
+    "c5": 5,
+    "c6": 5,
+    "comment": "Report covers all sections comprehensively and accurately, with clear descriptions, statistics, and insights."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:01:33+00:00"
+  },
+  "open-lite-s42_synthetic_sensors_tsv#1": {
+   "report_id": "open-lite-s42_synthetic_sensors_tsv",
+   "set": "open-lite-s42",
+   "repeat": 1,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\"c1\": 5, \"c2\": 3, \"c3\": 3, \"c4\": 5, \"c5\": 1, \"c6\": 4, \"comment\": \"Report provides a comprehensive data description and discusses data quality issues, but lacks charts and has incomplete group comparisons and recommendations.\"}",
+     "duration_s": 7.0
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 3,
+    "c3": 3,
+    "c4": 5,
+    "c5": 1,
+    "c6": 4,
+    "comment": "Report provides a comprehensive data description and discusses data quality issues, but lacks charts and has incomplete group comparisons and recommendations."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:01:40+00:00"
+  },
+  "open-lite-s42_synthetic_sensors_tsv#2": {
+   "report_id": "open-lite-s42_synthetic_sensors_tsv",
+   "set": "open-lite-s42",
+   "repeat": 2,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\"c1\": 5, \"c2\": 3, \"c3\": 3, \"c4\": 5, \"c5\": 1, \"c6\": 4, \"comment\": \"Report provides a comprehensive data description and discusses data quality issues, but lacks charts and has some issues with group comparisons and chart references.\"}",
+     "duration_s": 5.2
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 3,
+    "c3": 3,
+    "c4": 5,
+    "c5": 1,
+    "c6": 4,
+    "comment": "Report provides a comprehensive data description and discusses data quality issues, but lacks charts and has some issues with group comparisons and chart references."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:01:45+00:00"
+  },
+  "open-lite-s42_synthetic_transactions_parquet#1": {
+   "report_id": "open-lite-s42_synthetic_transactions_parquet",
+   "set": "open-lite-s42",
+   "repeat": 1,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\"c1\": 5, \"c2\": 3, \"c3\": 3, \"c4\": 5, \"c5\": 1, \"c6\": 5, \"comment\": \"Report provides a comprehensive data description and strong conclusions, but lacks charts and detailed data quality assessment.\"}",
+     "duration_s": 6.2
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 3,
+    "c3": 3,
+    "c4": 5,
+    "c5": 1,
+    "c6": 5,
+    "comment": "Report provides a comprehensive data description and strong conclusions, but lacks charts and detailed data quality assessment."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:01:51+00:00"
+  },
+  "open-lite-s42_synthetic_transactions_parquet#2": {
+   "report_id": "open-lite-s42_synthetic_transactions_parquet",
+   "set": "open-lite-s42",
+   "repeat": 2,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\"c1\": 5, \"c2\": 3, \"c3\": 3, \"c4\": 5, \"c5\": 1, \"c6\": 5, \"comment\": \"Report provides a comprehensive data description and strong conclusions, but lacks charts and detailed data quality assessment.\"}",
+     "duration_s": 5.0
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 3,
+    "c3": 3,
+    "c4": 5,
+    "c5": 1,
+    "c6": 5,
+    "comment": "Report provides a comprehensive data description and strong conclusions, but lacks charts and detailed data quality assessment."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:01:56+00:00"
+  },
+  "open-full-s42_synthetic_eu_sales_csv#1": {
+   "report_id": "open-full-s42_synthetic_eu_sales_csv",
+   "set": "open-full-s42",
+   "repeat": 1,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\n\"c1\": 5,\n\"c2\": 3,\n\"c3\": 5,\n\"c4\": 5,\n\"c5\": 1,\n\"c6\": 5,\n\"comment\": \"Report provides comprehensive data description and statistics, strong conclusions supported by analysis, and discusses limitations. However, data quality issues are not fully quantified, and no charts are included.\"\n}",
+     "duration_s": 7.8
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 3,
+    "c3": 5,
+    "c4": 5,
+    "c5": 1,
+    "c6": 5,
+    "comment": "Report provides comprehensive data description and statistics, strong conclusions supported by analysis, and discusses limitations. However, data quality issues are not fully quantified, and no charts are included."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:02:04+00:00"
+  },
+  "open-full-s42_synthetic_eu_sales_csv#2": {
+   "report_id": "open-full-s42_synthetic_eu_sales_csv",
+   "set": "open-full-s42",
+   "repeat": 2,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\n\"c1\": 5,\n\"c2\": 3,\n\"c3\": 5,\n\"c4\": 5,\n\"c5\": 1,\n\"c6\": 5,\n\"comment\": \"Report provides a comprehensive data description and descriptive statistics, discusses relationships quantitatively, and concludes with clear recommendations. However, data quality issues are not fully covered, and no charts are included.\"\n}",
+     "duration_s": 6.0
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 3,
+    "c3": 5,
+    "c4": 5,
+    "c5": 1,
+    "c6": 5,
+    "comment": "Report provides a comprehensive data description and descriptive statistics, discusses relationships quantitatively, and concludes with clear recommendations. However, data quality issues are not fully covered, and no charts are included."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:02:10+00:00"
+  },
+  "open-full-s42_synthetic_hr_xlsx#1": {
+   "report_id": "open-full-s42_synthetic_hr_xlsx",
+   "set": "open-full-s42",
+   "repeat": 1,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\"c1\": 5, \"c2\": 5, \"c3\": 5, \"c4\": 5, \"c5\": 5, \"c6\": 5, \"comment\": \"Report covers all sections comprehensively and clearly, with appropriate statistics, relationships, and charts.\"}",
+     "duration_s": 7.2
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 5,
+    "c3": 5,
+    "c4": 5,
+    "c5": 5,
+    "c6": 5,
+    "comment": "Report covers all sections comprehensively and clearly, with appropriate statistics, relationships, and charts."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:02:17+00:00"
+  },
+  "open-full-s42_synthetic_hr_xlsx#2": {
+   "report_id": "open-full-s42_synthetic_hr_xlsx",
+   "set": "open-full-s42",
+   "repeat": 2,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\"c1\": 5, \"c2\": 5, \"c3\": 5, \"c4\": 5, \"c5\": 5, \"c6\": 5, \"comment\": \"Report covers all sections comprehensively and clearly, with appropriate statistics, relationships, charts, and conclusions.\"}",
+     "duration_s": 4.8
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 5,
+    "c3": 5,
+    "c4": 5,
+    "c5": 5,
+    "c6": 5,
+    "comment": "Report covers all sections comprehensively and clearly, with appropriate statistics, relationships, charts, and conclusions."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:02:22+00:00"
+  },
+  "open-full-s42_synthetic_clinic_messy_xlsx#1": {
+   "report_id": "open-full-s42_synthetic_clinic_messy_xlsx",
+   "set": "open-full-s42",
+   "repeat": 1,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\n\"c1\": 5,\n\"c2\": 3,\n\"c3\": 3,\n\"c4\": 3,\n\"c5\": 1,\n\"c6\": 3,\n\"comment\": \"Report provides a clear data description and quality assessment, but lacks charts and detailed group comparisons.\"\n}",
+     "duration_s": 6.3
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 3,
+    "c3": 3,
+    "c4": 3,
+    "c5": 1,
+    "c6": 3,
+    "comment": "Report provides a clear data description and quality assessment, but lacks charts and detailed group comparisons."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:02:28+00:00"
+  },
+  "open-full-s42_synthetic_clinic_messy_xlsx#2": {
+   "report_id": "open-full-s42_synthetic_clinic_messy_xlsx",
+   "set": "open-full-s42",
+   "repeat": 2,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\n\"c1\": 5,\n\"c2\": 3,\n\"c3\": 3,\n\"c4\": 3,\n\"c5\": 1,\n\"c6\": 3,\n\"comment\": \"Report provides a clear data description and quality assessment, but lacks charts and detailed group comparisons.\"\n}",
+     "duration_s": 4.2
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 3,
+    "c3": 3,
+    "c4": 3,
+    "c5": 1,
+    "c6": 3,
+    "comment": "Report provides a clear data description and quality assessment, but lacks charts and detailed group comparisons."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:02:32+00:00"
+  },
+  "open-full-s42_synthetic_sales_csv#1": {
+   "report_id": "open-full-s42_synthetic_sales_csv",
+   "set": "open-full-s42",
+   "repeat": 1,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\"c1\": 5, \"c2\": 3, \"c3\": 5, \"c4\": 5, \"c5\": 5, \"c6\": 5, \"comment\": \"Report covers all necessary sections comprehensively, with clear descriptions and supported conclusions.\"}",
+     "duration_s": 7.0
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 3,
+    "c3": 5,
+    "c4": 5,
+    "c5": 5,
+    "c6": 5,
+    "comment": "Report covers all necessary sections comprehensively, with clear descriptions and supported conclusions."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:02:39+00:00"
+  },
+  "open-full-s42_synthetic_sales_csv#2": {
+   "report_id": "open-full-s42_synthetic_sales_csv",
+   "set": "open-full-s42",
+   "repeat": 2,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\"c1\": 5, \"c2\": 3, \"c3\": 5, \"c4\": 5, \"c5\": 5, \"c6\": 5, \"comment\": \"Report covers all necessary sections comprehensively, with clear descriptions and supported conclusions.\"}",
+     "duration_s": 4.4
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 3,
+    "c3": 5,
+    "c4": 5,
+    "c5": 5,
+    "c6": 5,
+    "comment": "Report covers all necessary sections comprehensively, with clear descriptions and supported conclusions."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:02:44+00:00"
+  },
+  "open-full-s42_synthetic_sensors_tsv#1": {
+   "report_id": "open-full-s42_synthetic_sensors_tsv",
+   "set": "open-full-s42",
+   "repeat": 1,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\n\"c1\": 5,\n\"c2\": 3,\n\"c3\": 5,\n\"c4\": 5,\n\"c5\": 1,\n\"c6\": 5,\n\"comment\": \"Report provides a comprehensive data description and descriptive statistics, discusses data quality issues, and avoids causal claims. However, it lacks actual charts and references to them.\"\n}",
+     "duration_s": 7.2
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 3,
+    "c3": 5,
+    "c4": 5,
+    "c5": 1,
+    "c6": 5,
+    "comment": "Report provides a comprehensive data description and descriptive statistics, discusses data quality issues, and avoids causal claims. However, it lacks actual charts and references to them."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:02:51+00:00"
+  },
+  "open-full-s42_synthetic_sensors_tsv#2": {
+   "report_id": "open-full-s42_synthetic_sensors_tsv",
+   "set": "open-full-s42",
+   "repeat": 2,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\n\"c1\": 5,\n\"c2\": 3,\n\"c3\": 5,\n\"c4\": 5,\n\"c5\": 1,\n\"c6\": 5,\n\"comment\": \"Report provides a comprehensive data description and descriptive statistics, discusses relationships well, and concludes with clear recommendations. However, charts are not included in the report, and data quality issues are partially addressed.\"\n}",
+     "duration_s": 5.4
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 3,
+    "c3": 5,
+    "c4": 5,
+    "c5": 1,
+    "c6": 5,
+    "comment": "Report provides a comprehensive data description and descriptive statistics, discusses relationships well, and concludes with clear recommendations. However, charts are not included in the report, and data quality issues are partially addressed."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:02:56+00:00"
+  },
+  "open-full-s42_synthetic_transactions_parquet#1": {
+   "report_id": "open-full-s42_synthetic_transactions_parquet",
+   "set": "open-full-s42",
+   "repeat": 1,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\"c1\": 5, \"c2\": 5, \"c3\": 5, \"c4\": 5, \"c5\": 1, \"c6\": 4, \"comment\": \"Report provides comprehensive data description and quality checks, thorough descriptive statistics and relationship analysis. However, it lacks charts and has generic recommendations.\"}",
+     "duration_s": 7.2
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 5,
+    "c3": 5,
+    "c4": 5,
+    "c5": 1,
+    "c6": 4,
+    "comment": "Report provides comprehensive data description and quality checks, thorough descriptive statistics and relationship analysis. However, it lacks charts and has generic recommendations."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:03:04+00:00"
+  },
+  "open-full-s42_synthetic_transactions_parquet#2": {
+   "report_id": "open-full-s42_synthetic_transactions_parquet",
+   "set": "open-full-s42",
+   "repeat": 2,
+   "attempts": [
+    {
+     "error": null,
+     "reply": "{\"c1\": 5, \"c2\": 5, \"c3\": 5, \"c4\": 5, \"c5\": 1, \"c6\": 4, \"comment\": \"Report provides comprehensive data description and quality checks, thorough descriptive statistics and relationship analysis. However, it lacks charts and has generic recommendations.\"}",
+     "duration_s": 5.2
+    }
+   ],
+   "scores": {
+    "c1": 5,
+    "c2": 5,
+    "c3": 5,
+    "c4": 5,
+    "c5": 1,
+    "c6": 4,
+    "comment": "Report provides comprehensive data description and quality checks, thorough descriptive statistics and relationship analysis. However, it lacks charts and has generic recommendations."
+   },
+   "judge_error": null,
+   "at": "2026-11-21T10:03:09+00:00"
+  }
+ }
+}
