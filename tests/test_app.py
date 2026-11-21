@@ -1,0 +1,77 @@
+"""app.py: upload handling and analyze_upload() end to end with a scripted LLM
+(subprocess sandbox): it must call exactly open_mode.run_open + report.build_open_report."""
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import app as APP  # noqa: E402
+import open_mode  # noqa: E402
+import report  # noqa: E402
+from config import load_config  # noqa: E402
+from llm import ChatResult  # noqa: E402
+
+REPORT = "\n".join(f"## {s}\nNội dung {i}." for i, s in enumerate(report.SECTIONS[:7], 1))
+
+
+class PathAwareLLM:
+    """Scripted replies; {DATA} is replaced by the DATA FILE path from the task prompt."""
+
+    def __init__(self, replies):
+        self.replies, self.calls, self.path = list(replies), [], None
+
+    def chat(self, messages, num_predict=None, overrides=None):
+        self.calls.append(messages)
+        m = re.search(r"DATA FILE: (.+)", messages[1]["content"])
+        if m and self.path is None:
+            self.path = m.group(1).strip()
+        r = self.replies.pop(0).replace("{DATA}", repr(self.path))
+        return ChatResult(r, "scripted", 100, 100, 0.01, 1, "stop")
+
+
+def test_safe_filename():
+    assert APP.safe_filename("..\\..\\etc/my data (1).CSV") == "my_data_1.csv"
+    with pytest.raises(APP.UploadError):
+        APP.safe_filename("evil.exe")
+
+
+def test_save_upload_rejects_empty(tmp_path):
+    with pytest.raises(APP.UploadError):
+        APP.save_upload("a.csv", b"", tmp_path)
+
+
+def test_analyze_upload_end_to_end(tmp_path, monkeypatch):
+    cfg = load_config(env={}, sandbox_mode="subprocess", step_timeout_s=10, hard_timeout_grace_s=6,
+                      runs_dir=str(tmp_path / "runs"))
+    calls = []
+    real_run, real_build = open_mode.run_open, report.build_open_report
+    monkeypatch.setattr(open_mode, "run_open", lambda *a, **k: calls.append("run_open") or real_run(*a, **k))
+    monkeypatch.setattr(report, "build_open_report",
+                        lambda *a, **k: calls.append("build_open_report") or real_build(*a, **k))
+    llm = PathAwareLLM([
+        "```python\ndf = load_data({DATA})\nprint(df.shape)\n```",
+        "```python\nanswer = {'key_findings': ['4 rows'], 'cleaning': [], 'figures': []}\nprint(answer)\n```",
+        "FINAL: done",
+        REPORT,
+    ])
+    data = b"city,sales\nHanoi,10\nHue,20\nHanoi,30\nDa Nang,40\n"
+    out = APP.analyze_upload("my sales.csv", data, cfg, llm)
+    assert calls == ["run_open", "build_open_report"]
+    assert out["error"] is None and out["html_path"].exists()
+    assert "/_uploads/" in llm.path.replace("\\", "/") and llm.path.endswith("my_sales.csv")
+    res = out["result"]
+    assert res["phase2"]["llm_calls"] == 1 and res["phase2"]["code_executed"] is False
+    html = out["html_path"].read_text(encoding="utf-8").split("</head>", 1)[1]
+    assert "<h2>1. Tổng quan dataset</h2>" in html and "8. Phụ lục" in html
+    assert len(llm.calls) == 4                         # 3 phase-1 calls + exactly 1 writer call
+
+
+def test_streamlit_page_renders():
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
+    assert not at.exception
+    assert any("ReAct EDA Agent" in t.value for t in at.title)

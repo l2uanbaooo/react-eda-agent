@@ -1,0 +1,126 @@
+"""Streamlit demo (GD7): upload a data file -> open mode (agent does the EDA and
+writes the report) -> the HTML report of report.py, shown in the page.
+
+Run (from the project root, with the Kaggle tunnel URL in EDA_OLLAMA_URL):
+    .venv\\Scripts\\streamlit.exe run app.py
+
+The page only collects the file and displays results; all work is done by
+analyze_upload(), which calls exactly open_mode.run_open() and
+report.build_open_report() (the functions used for the evaluated reports).
+"""
+from __future__ import annotations
+
+import re
+import sys
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import open_mode  # noqa: E402
+import report  # noqa: E402
+from config import load_config  # noqa: E402
+
+SUPPORTED = (".csv", ".tsv", ".txt", ".xlsx", ".json", ".jsonl", ".parquet")
+MAX_UPLOAD_MB = 50
+
+
+class UploadError(ValueError):
+    """Message meant for the person using the demo."""
+
+
+def safe_filename(name: str) -> str:
+    """Keep only the base name and a conservative character set (no path traversal)."""
+    base = Path(str(name).replace("\\", "/")).name
+    stem, suffix = Path(base).stem, Path(base).suffix.lower()
+    if suffix not in SUPPORTED:
+        raise UploadError(f"Định dạng {suffix or '(không có)'} chưa được hỗ trợ; dùng {', '.join(SUPPORTED)}.")
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", stem).strip("_") or "data"
+    return f"{stem[:60]}{suffix}"
+
+
+def save_upload(name: str, data: bytes, upload_root: Path) -> tuple[Path, str]:
+    """Write the upload into its own new folder; that folder becomes the sandbox's /data (read-only)."""
+    if not data:
+        raise UploadError("Tệp rỗng.")
+    if len(data) > MAX_UPLOAD_MB * 1024 * 1024:
+        raise UploadError(f"Tệp lớn hơn {MAX_UPLOAD_MB} MB.")
+    fname = safe_filename(name)
+    folder = Path(upload_root) / f"{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
+    folder.mkdir(parents=True, exist_ok=False)
+    (folder / fname).write_bytes(data)
+    return folder, fname
+
+
+def analyze_upload(name: str, data: bytes, cfg=None, llm=None) -> dict:
+    """Upload -> open mode (phase 1 EDA + phase 2 one writer call) -> HTML report."""
+    cfg = cfg or load_config()
+    if llm is None:
+        from llm import OllamaClient
+        llm = OllamaClient(cfg)
+    runs = Path(cfg.runs_dir)
+    folder, fname = save_upload(name, data, runs / "_uploads")
+    ucfg = cfg.replace(datasets_dir=str(folder))
+    run_dir = runs / f"app-{folder.name}"
+    open_mode.prepare_manifest(run_dir, ucfg)
+    res = open_mode.run_open(ucfg, llm, fname, run_dir)
+    out = {"result": res, "html_path": None, "report_md_path": None, "error": None}
+    p2 = res.get("phase2") or {}
+    if p2.get("status") == "ok":
+        rep_dir = report.build_open_report(run_dir, res["name"], fname, folder, runs / "_reports")
+        out["html_path"] = rep_dir / "report.html"
+        out["report_md_path"] = run_dir / "open" / res["name"] / "report_agent.md"
+    else:
+        out["error"] = p2.get("error") or p2.get("skipped") or "không viết được báo cáo"
+    return out
+
+
+def main() -> None:
+    import streamlit as st
+    import streamlit.components.v1 as components
+    from llm import OllamaClient
+
+    st.set_page_config(page_title="ReAct EDA Agent", layout="wide")
+    st.title("ReAct EDA Agent: phân tích khám phá dữ liệu tự động")
+    st.caption("Tải lên một tệp dữ liệu. Agent tự chạy code trong sandbox để phân tích (pha 1), rồi viết báo cáo "
+               "tiếng Việt bằng một lượt gọi LLM, không chạy thêm code (pha 2).")
+    cfg = load_config()
+    with st.sidebar:
+        st.subheader("Cấu hình")
+        st.write(f"Model: `{cfg.model}`  \nSandbox: `{cfg.sandbox_mode}`  \nTối đa {cfg.open_max_steps} bước")
+        if st.button("Kiểm tra kết nối LLM"):
+            h = OllamaClient(cfg).health(warmup=False)
+            if h.get("ok"):
+                st.success("Sẵn sàng")
+            else:
+                st.error(f"Lỗi: {h.get('error')}")
+    up = st.file_uploader("Tệp dữ liệu", type=[s.lstrip(".") for s in SUPPORTED])
+    if up is None or not st.button("Phân tích", type="primary"):
+        return
+    with st.spinner("Agent đang phân tích dữ liệu và viết báo cáo (vài phút)..."):
+        try:
+            out = analyze_upload(up.name, up.getvalue(), cfg)
+        except UploadError as e:
+            st.error(str(e))
+            return
+    res = out["result"]
+    p1, g = res["phase1"], res.get("grounding") or {}
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Pha 1: số bước", f"{p1['steps']}/{p1['max_steps']}", p1["status"])
+    c2.metric("Lần chạy code / lỗi", f"{p1['n_exec']} / {p1['n_exec_errors']}")
+    c3.metric("Con số không có nguồn", f"{g.get('ungrounded', '-')}/{g.get('numbers', '-')}")
+    if out["error"]:
+        st.error(f"Không có báo cáo: {out['error']}")
+        return
+    html_text = out["html_path"].read_text(encoding="utf-8")
+    components.html(html_text, height=1400, scrolling=True)
+    st.download_button("Tải báo cáo HTML", html_text, file_name="report.html", mime="text/html")
+    st.download_button("Tải báo cáo Markdown", out["report_md_path"].read_text(encoding="utf-8"),
+                       file_name="report.md", mime="text/markdown")
+
+
+if __name__ == "__main__":
+    main()
