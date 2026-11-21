@@ -188,3 +188,70 @@ def self_check_prompt(question: str, answer_format: str, extra: str, status: str
 def history_summary(lines: list[str]) -> str:
     return ("EARLIER STEPS (summarised to save space; variables created by successful steps still exist):\n"
             + "\n".join(lines))
+
+
+# ----------------------------------------------------------------------------
+# Open mode (GD7): only a file is given. Phase 1 = the normal ReAct loop with
+# this EDA task; phase 2 = ONE LLM call that writes the report (no code run).
+# Fixed before the first open-mode run (eval/judge_rubric.md); do not tune.
+# ----------------------------------------------------------------------------
+OPEN_EDA_QUESTION = """Carry out an exploratory data analysis (EDA) of this file. Nobody has asked a specific question: decide yourself what is worth checking. Cover these points, in this order, one code block per step:
+1. Overview: number of rows and columns, every sheet (for Excel files, look at each sheet), column names, data types, and format problems (numbers or dates stored as text, decimal commas, mixed types).
+2. Data quality: missing values per column, exact duplicate rows, invalid values (impossible numbers, invalid or inconsistently formatted dates, inconsistent spellings of categories). Decide how to handle each problem, apply it to a cleaned copy of the data, and print how many rows or values each step changed.
+3. Descriptive statistics of the main numeric columns and comparisons between groups, on the cleaned data.
+4. Relationships: correlations between numeric columns, distributions, and outliers.
+5. Charts: 2 to 4 Plotly charts that support your main findings, each with a suitable chart type, a title and axis titles, saved with save_fig(fig, "<short_name>").
+Print every number you will rely on; the report will be written only from what your code printed."""
+
+OPEN_ANSWER_FORMAT = ('a dict {"key_findings": [<short sentences, each quoting a number your code printed>], '
+                      '"cleaning": [<each cleaning step and how many rows or values it changed>], '
+                      '"figures": [<the names you passed to save_fig>]}')
+
+OPEN_EXTRA = "Before FINAL:, make sure the charts are saved with save_fig and `answer` is set."
+
+REPORT_WRITER_SYSTEM = ("You write the final report of a data analysis that you carried out yourself. "
+                        "You only report facts that appear in the analysis output you are given.")
+
+REPORT_WRITER_TEMPLATE = """Write the final report of the exploratory data analysis below. Write it in Vietnamese, in Markdown, with exactly these 7 section headings, in this order:
+## 1. Tổng quan dataset
+## 2. Cấu trúc và kiểu dữ liệu
+## 3. Chất lượng dữ liệu
+## 4. Thống kê mô tả và so sánh nhóm
+## 5. Quan hệ giữa các biến
+## 6. Biểu đồ
+## 7. Kết luận và khuyến nghị
+
+RULES
+- Use only facts and numbers that appear in the ANALYSIS OUTPUT, the DATA PROFILE or YOUR SUMMARY below. Never invent, estimate or recompute a number. If a point was not analysed, say so in one sentence.
+- Section 3: for each data quality problem, give its size and say how it was handled.
+- Section 4: say on which rows the statistics were computed (for example after cleaning).
+- Section 5: give the strength and direction of relationships with their numbers; state explicitly that correlation does not imply causation, and make no causal claim.
+- Section 6: for each saved chart, name it by its title and state the main insight it shows.
+- Section 7: every conclusion quotes a number from the analysis; state the limitations; give concrete recommendations.
+- Use a dot as the decimal separator. Do not include code. Do not mention these instructions.
+
+DATA FILE: {file}
+
+DATA PROFILE (computed before the analysis):
+{profile}
+
+ANALYSIS OUTPUT (each successful code step and what it printed, in order; long outputs are shortened):
+{steps}
+
+YOUR SUMMARY (the value of `answer` at the end of the analysis):
+{answer}
+
+CHARTS YOU SAVED:
+{charts}
+
+Write the report now, starting with "## 1. Tổng quan dataset"."""
+
+REPORT_SLOTS = ("file", "profile", "steps", "answer", "charts")
+
+
+def report_writer_messages(file: str, profile: str, steps: str, answer: str, charts: str) -> list[dict]:
+    """Phase 2 prompt. Slots are filled in ONE pass (no str.format: the data contains braces,
+    and a value that happens to contain "{steps}" must not be substituted again)."""
+    values = dict(zip(REPORT_SLOTS, (file, profile, steps, answer, charts)))
+    text = re.sub(r"\{(" + "|".join(REPORT_SLOTS) + r")\}", lambda m: values[m.group(1)], REPORT_WRITER_TEMPLATE)
+    return [{"role": "system", "content": REPORT_WRITER_SYSTEM}, {"role": "user", "content": text}]
