@@ -1,0 +1,11 @@
+{
+  "source": "eval/OPEN_FACTCHECK_s42.md (summary table); open-full-s42",
+  "reports": {
+    "synthetic_sales_csv":            {"claims": 12, "correct": 6, "sai": 1, "bia": 5, "ghost_charts": true},
+    "synthetic_hr_xlsx":              {"claims": 11, "correct": 7, "sai": 2, "bia": 2, "ghost_charts": true},
+    "synthetic_transactions_parquet": {"claims": 8,  "correct": 8, "sai": 0, "bia": 0, "ghost_charts": false},
+    "synthetic_sensors_tsv":          {"claims": 8,  "correct": 4, "sai": 0, "bia": 4, "ghost_charts": true},
+    "synthetic_clinic_messy_xlsx":    {"claims": 9,  "correct": 5, "sai": 0, "bia": 4, "ghost_charts": false},
+    "synthetic_eu_sales_csv":         {"claims": 10, "correct": 6, "sai": 2, "bia": 1, "ghost_charts": false}
+  }
+}

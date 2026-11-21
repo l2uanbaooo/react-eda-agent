@@ -1,0 +1,91 @@
+You are grading an exploratory data analysis (EDA) report. The report is written in Vietnamese; quotes from the analysis may be in English. Grade it with the rubric below.
+
+RULES
+- Grade only what is written in the report. Do not assume work that is not shown.
+- You cannot see the data, so you cannot check whether the numbers are correct; numeric correctness is checked separately. Judge completeness, clarity and whether claims are supported by numbers given in the report.
+- Do not reward length. A short section that covers the criterion fully gets 5.
+- Do not penalise the mix of Vietnamese and English.
+- Charts are given as CHART cards (type, title, axis titles, series). Judge the charts from these cards.
+- Each criterion gets an integer from 1 to 5. Levels 1, 3 and 5 are described; use 2 or 4 when the report is between two described levels. A missing section gets 1.
+- Grade each criterion independently.
+
+RUBRIC
+c1. Data description (report sections 1-2)
+  1 = size or columns are missing, or the description is wrong or contradictory.
+  3 = number of rows and the column list are given, but data types, the sheet used, or the meaning of columns are partly missing.
+  5 = source, size, sheet used, every column with its type, and notable format issues (for example decimal commas, numbers stored as text, mixed date formats) are all stated.
+c2. Data quality (report section 3)
+  1 = data quality is not discussed, or only vaguely ("some missing values").
+  3 = some issues are quantified (for example missing counts) but other issue types (duplicates, invalid values, invalid dates) are not covered, or it is not said how issues were handled.
+  5 = missing values, duplicates, invalid values and invalid dates are each quantified per column where relevant, and the handling of each issue and its effect on the analysis are stated.
+c3. Descriptive statistics and group comparisons (report section 4)
+  1 = no statistics, or numbers without saying what they describe.
+  3 = key statistics for some variables are given, but group comparisons are missing or unexplained, or it is unclear on which rows they were computed.
+  5 = relevant statistics for the main variables and group comparisons are given with units and rounding, and it is stated on which rows they were computed (for example after removing duplicates).
+c4. Relationships between variables (report section 5)
+  1 = no relationships are analysed, or a causal claim is made from a correlation.
+  3 = some relationships or distributions are reported, but strength or direction is not quantified, outliers are ignored, or the correlation-is-not-causation caveat is only generic.
+  5 = relationships are quantified (coefficient, direction, strength), distributions and outliers are discussed, the report states explicitly that correlation does not imply causation and makes no causal claim.
+c5. Charts (report section 6, CHART cards)
+  1 = no charts, or the charts do not relate to the analysis.
+  3 = charts are relevant, but some have an unsuitable type, lack a title or axis titles, or are not referred to in the text.
+  5 = every chart has a type that suits its question (line for time trends, bar for group comparisons, histogram or box for distributions, scatter for relationships), a title and axis titles, and its main insight is stated in the text.
+c6. Conclusions and recommendations (report section 7)
+  1 = no conclusions, or conclusions that are not supported by the analysis.
+  3 = conclusions are present but some lack a supporting number or do not follow from the analysis; recommendations are generic.
+  5 = every conclusion cites a number from the analysis, limitations or uncertainty are stated, and recommendations are concrete and follow from the findings.
+
+OUTPUT
+Reply with exactly one JSON object and nothing else:
+{"c1": <1-5>, "c2": <1-5>, "c3": <1-5>, "c4": <1-5>, "c5": <1-5>, "c6": <1-5>, "comment": "<at most three sentences>"}
+
+REPORT
+## 1. Tổng quan dataset
+
+Dataset được sử dụng trong phân tích này bao gồm 300 dòng và 8 cột. Dữ liệu được tải từ file Excel `hr.xlsx` trong sheet `employees`.
+
+## 2. Cấu trúc và kiểu dữ liệu
+
+- **emp_id**: kiểu dữ liệu là `object`, không có giá trị thiếu, tất cả các giá trị đều duy nhất.
+- **full_name**: kiểu dữ liệu là `object`, không có giá trị thiếu.
+- **dept_id**: kiểu dữ liệu là `int64`, không có giá trị thiếu, có 7 giá trị duy nhất.
+- **hire_date**: kiểu dữ liệu là `datetime64[ns]`, không có giá trị thiếu, có 284 giá trị duy nhất.
+- **gender**: kiểu dữ liệu là `object`, không có giá trị thiếu, có 2 giá trị duy nhất là 'Female' và 'Male'.
+- **performance_score**: kiểu dữ liệu là `int64`, không có giá trị thiếu, có 5 giá trị duy nhất từ 1 đến 5.
+- **monthly_salary_usd**: kiểu dữ liệu là `int64`, không có giá trị thiếu, có 159 giá trị duy nhất.
+- **remote**: kiểu dữ liệu là `object`, không có giá trị thiếu, có 2 giá trị duy nhất là 'No' và 'Yes'.
+
+## 3. Chất lượng dữ liệu
+
+- **Số lượng dòng bị trùng lặp**: 0 dòng bị trùng lặp.
+- **Giá trị thiếu**: Không có giá trị thiếu trong bất kỳ cột nào.
+- **Giá trị không hợp lệ**: Không có giá trị không hợp lệ trong cột `performance_score` và `hire_date`.
+- **Chuẩn hóa dữ liệu**: Các giá trị trong cột `gender` và `remote` đã được chuẩn hóa.
+
+## 4. Thống kê mô tả và so sánh nhóm
+
+Thống kê mô tả được tính trên toàn bộ dataset sau khi đã được làm sạch:
+
+- **dept_id**: Giá trị nhỏ nhất là 10, phần trăm thứ 25 là 10, trung vị là 30, giá trị trung bình là 31.42, phần trăm thứ 75 là 50, giá trị lớn nhất là 99, độ lệch chuẩn là 20.53.
+- **performance_score**: Giá trị nhỏ nhất là 1, phần trăm thứ 25 là 3, trung vị là 3, giá trị trung bình là 3.203, phần trăm thứ 75 là 4, giá trị lớn nhất là 5, độ lệch chuẩn là 0.9618.
+- **monthly_salary_usd**: Giá trị nhỏ nhất là 1270, phần trăm thứ 25 là 1970, trung vị là 2255, giá trị trung bình là 2422, phần trăm thứ 75 là 2832, giá trị lớn nhất là 4050, độ lệch chuẩn là 603.2.
+
+## 5. Quan hệ giữa các biến
+
+- **dept_id ~ monthly_salary_usd**: Có mối quan hệ tương quan âm mạnh với hệ số tương quan là -0.526. Điều này có nghĩa là khi `dept_id` tăng, `monthly_salary_usd` giảm.
+- **performance_score ~ monthly_salary_usd**: Có mối quan hệ tương quan dương yếu với hệ số tương quan là 0.137. Điều này có nghĩa là khi `performance_score` tăng, `monthly_salary_usd` cũng tăng một chút.
+- **dept_id ~ performance_score**: Có mối quan hệ tương quan dương yếu với hệ số tương quan là 0.044. Điều này có nghĩa là khi `dept_id` tăng, `performance_score` cũng tăng một chút.
+
+Lưu ý rằng tương quan không phải là tương tác, nên không nên đưa ra các kết luận về mối tác động nhân quả giữa các biến.
+
+## 6. Biểu đồ
+
+- **salary_distribution**: Biểu đồ này cho thấy phân bố của mức lương hàng tháng. Mức lương trung bình là $2422.
+- **salary_by_gender**: Biểu đồ này cho thấy sự phân bố của mức lương theo giới tính. Nam giới có mức lương trung bình cao hơn nữ giới.
+- **salary_vs_performance**: Biểu đồ này cho thấy mối quan hệ giữa mức lương và điểm hiệu suất. Có một mối quan hệ tương quan dương yếu.
+- **salary_by_department**: Biểu đồ này cho thấy sự phân bố của mức lương theo bộ phận. Có sự khác biệt đáng kể trong mức lương giữa các bộ phận.
+
+## 7. Kết luận và khuyến nghị
+
+- **Kết luận**: Dataset có 300 dòng và 8 cột, không có giá trị thiếu hoặc dữ liệu không hợp lệ. Mức lương trung bình là $2422. Có mối quan hệ tương quan âm mạnh giữa `dept_id` và `monthly_salary_usd`, và mối quan hệ tương quan dương yếu giữa `performance_score` và `monthly_salary_usd`.
+- **Khuyến nghị**: Cần tiếp tục phân tích sâu hơn về mối quan hệ giữa các biến để hiểu rõ hơn về các yếu tố ảnh hưởng đến mức lương. Ngoài ra, có thể xem xét việc phân tích thêm các yếu tố khác như kinh nghiệm làm việc, vị trí công việc để có cái nhìn toàn diện hơn về nhân sự.

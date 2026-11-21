@@ -79,3 +79,7 @@ def test_streamlit_page_renders():
     at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
     assert not at.exception
     assert any("ReAct EDA Agent" in t.value for t in at.title)
+    # fixed warning, always shown, exact wording
+    assert APP.DEMO_WARNING == ("Báo cáo do model 14B viết; khoảng 16% khẳng định có thể sai, "
+                                "hãy kiểm tra số liệu trước khi dùng.")
+    assert any(w.value == APP.DEMO_WARNING for w in at.warning)

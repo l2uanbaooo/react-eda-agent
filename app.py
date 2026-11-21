@@ -29,6 +29,9 @@ MAX_UPLOAD_MB = 50
 # Demo configuration, decided by the pre-registered criteria in eval/open_guard_registration.md:
 # open_guard_lite met C1 and C3 on open-lite-s42 (eval/OPEN_FACTCHECK_lite_s42.md); open_guard stays OFF.
 DEMO_OVERRIDES = {"open_guard_lite": True, "open_guard": False}
+# Fixed warning shown on every page (share from eval/OPEN_FACTCHECK_lite_s42.md: 7/43 claims wrong or fabricated)
+DEMO_WARNING = ("Báo cáo do model 14B viết; khoảng 16% khẳng định có thể sai, "
+                "hãy kiểm tra số liệu trước khi dùng.")
 
 
 class UploadError(ValueError):
@@ -88,6 +91,7 @@ def main() -> None:
 
     st.set_page_config(page_title="ReAct EDA Agent", layout="wide")
     st.title("ReAct EDA Agent: phân tích khám phá dữ liệu tự động")
+    st.warning(DEMO_WARNING, icon="⚠️")
     st.caption("Tải lên một tệp dữ liệu. Agent tự chạy code trong sandbox để phân tích (pha 1), rồi viết báo cáo "
                "tiếng Việt bằng một lượt gọi LLM, không chạy thêm code (pha 2).")
     cfg = load_config()
