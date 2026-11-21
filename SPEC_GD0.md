@@ -243,6 +243,8 @@ Bổ sung: user trong container không phải root (`os.getuid() != 0`); contain
 
 ### 11.2 Cách chạy (giống nhau cho cả 12 task)
 
+Hướng dẫn chi tiết từng bước (kèm danh sách task và file cần upload): `eval/CHATGPT_RUNBOOK.md`.
+
 1. Mỗi task mở **một cuộc trò chuyện mới**; tắt Memory và Custom Instructions (ghi vào bảng nếu không tắt được).
 2. Upload đúng file dataset của task (đúng file agent dùng).
 3. Dán câu hỏi = `question` + câu định dạng cố định (11.3). Không gợi ý thêm, không hỏi lại. Chỉ 1 lượt.
