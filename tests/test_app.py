@@ -38,6 +38,28 @@ def test_safe_filename():
         APP.safe_filename("evil.exe")
 
 
+def test_normalize_url():
+    assert APP.normalize_url("  https://abc-def.trycloudflare.com/ ") == "https://abc-def.trycloudflare.com"
+    assert APP.normalize_url('"https://abc.trycloudflare.com/api/version"') == "https://abc.trycloudflare.com"
+    assert APP.normalize_url("http://localhost:11434") == "http://localhost:11434"
+    assert APP.normalize_url("abc.trycloudflare.com") is None
+    assert APP.normalize_url("") is None
+
+
+def test_sidebar_url_field_is_used(monkeypatch):
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+    monkeypatch.delenv("EDA_OLLAMA_URL", raising=False)
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
+    box = at.text_input(key="ollama_url")
+    assert box.value == "http://localhost:11434"                # env not set -> default, with a hint
+    assert any("Đang dùng Ollama trên máy này" in i.value for i in at.info)
+    box.set_value("https://abc-def.trycloudflare.com/").run()
+    assert not at.exception and not at.error and not at.info
+    at.text_input(key="ollama_url").set_value("abc.trycloudflare.com").run()
+    assert any("URL không hợp lệ" in e.value for e in at.error)
+
+
 def test_save_upload_rejects_empty(tmp_path):
     with pytest.raises(APP.UploadError):
         APP.save_upload("a.csv", b"", tmp_path)

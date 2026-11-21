@@ -38,6 +38,15 @@ class UploadError(ValueError):
     """Message meant for the person using the demo."""
 
 
+def normalize_url(text: str | None) -> str | None:
+    """URL typed in the sidebar -> 'https://host' (no trailing slash, no /api path), or None if unusable."""
+    url = (text or "").strip().strip('"').strip("'").rstrip("/")
+    url = re.sub(r"/api(/.*)?$", "", url)
+    if not re.match(r"^https?://[^\s/]+$", url):
+        return None
+    return url
+
+
 def safe_filename(name: str) -> str:
     """Keep only the base name and a conservative character set (no path traversal)."""
     base = Path(str(name).replace("\\", "/")).name
@@ -96,18 +105,29 @@ def main() -> None:
                "tiếng Việt bằng một lượt gọi LLM, không chạy thêm code (pha 2).")
     cfg = load_config()
     with st.sidebar:
+        st.subheader("Kết nối LLM")
+        typed = st.text_input("URL Ollama (tunnel Kaggle)", value=cfg.ollama_url, key="ollama_url",
+                              help="Dán URL cloudflared in ra trong notebook Kaggle, ví dụ "
+                                   "https://xxxx.trycloudflare.com. URL đổi mỗi lần chạy lại notebook.")
+        url = normalize_url(typed)
+        if url is None:
+            st.error("URL không hợp lệ: cần dạng https://xxxx.trycloudflare.com")
+        else:
+            cfg = cfg.replace(ollama_url=url)
+            if "localhost" in url or "127.0.0.1" in url:
+                st.info("Đang dùng Ollama trên máy này. Nếu Ollama chạy trên Kaggle, hãy dán URL tunnel vào ô trên.")
         st.subheader("Cấu hình")
         st.write(f"Model: `{cfg.model}`  \nSandbox: `{cfg.sandbox_mode}`  \nTối đa {cfg.open_max_steps} bước  \n"
                  "Chế độ: `open_guard_lite` (người viết báo cáo chỉ dùng output đã chạy; "
                  "phân tích chưa xong thì không viết báo cáo)")
-        if st.button("Kiểm tra kết nối LLM"):
+        if st.button("Kiểm tra kết nối LLM", disabled=url is None):
             h = OllamaClient(cfg).health(warmup=False)
             if h.get("ok"):
-                st.success("Sẵn sàng")
+                st.success(f"Sẵn sàng: {cfg.ollama_url}")
             else:
-                st.error(f"Lỗi: {h.get('error')}")
+                st.error(f"Không kết nối được {cfg.ollama_url}: {h.get('error')}")
     up = st.file_uploader("Tệp dữ liệu", type=[s.lstrip(".") for s in SUPPORTED])
-    if up is None or not st.button("Phân tích", type="primary"):
+    if up is None or not st.button("Phân tích", type="primary", disabled=url is None):
         return
     with st.spinner("Agent đang phân tích dữ liệu và viết báo cáo (vài phút)..."):
         try:
