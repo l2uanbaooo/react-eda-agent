@@ -177,6 +177,13 @@ Bổ sung: user trong container không phải root (`os.getuid() != 0`); contain
 7. Kết luận và khuyến nghị (mỗi kết luận dẫn kèm con số)
 8. Phụ lục: các bước agent đã chạy, số retry, sandbox, model, thời gian
 
+**Đã triển khai ở `report.py` (GĐ7):**
+- Mỗi dataset có một báo cáo, dựng từ output của một run (mặc định là run full `abl-full-v1`). Không gọi LLM, không dùng ground truth.
+- Hai nguồn nội dung được gắn nhãn trong HTML:
+  - **(tự động)**: tính trực tiếp từ tệp dữ liệu (kích thước, kiểu, missing, trùng lặp, cách viết không thống nhất, thống kê, ngoại lệ theo IQR, tương quan, 2 biểu đồ đơn giản, khuyến nghị theo quy tắc);
+  - **(agent)**: câu hỏi, giá trị `answer`, câu FINAL nguyên văn và biểu đồ Plotly của agent cho các task trên dataset đó.
+- Ngoài file HTML, `report.py` xuất `report_judge.md` cho judge: chỉ có mục 1–7, không nhãn nguồn, không tên hệ thống hay model, mỗi biểu đồ thay bằng thẻ CHART dạng text (`eval/judge_rubric.md`).
+
 ---
 
 ## 8. Tham số LLM dự kiến (chốt ở GĐ3)
