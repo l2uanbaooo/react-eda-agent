@@ -334,3 +334,30 @@ def test_v2_ledger_says_no_chart_and_old_flags_unchanged(tmp_path):
     assert "NO chart exists" not in OM.code_actions([{"step": 1, "code": "print(1)", "stdout": ""}], 2)
     assert OM.writer_guard(load_config(env={})) is False
     assert OM.writer_guard(load_config(env={}).replace(open_guard_v2=True)) is True
+
+
+# --------------------------------------------------------------------------
+# report issues from the 4th demo report: CJK glossary, raw-vs-cleaned statistics, row-per-bar warning
+# --------------------------------------------------------------------------
+def test_fix_cjk_replaces_known_words_and_keeps_the_rest():
+    text, done = OM.fix_cjk("Để xử lý 这些问题, giá trị được 填补 bằng trung vị; 因果 và 未知.")
+    assert "这些问题" not in text and "填补" not in text and "因果" not in text
+    assert "các vấn đề này" in text and "điền" in text and "nhân quả" in text
+    assert done == {"这些问题": 1, "填补": 1, "因果": 1} and OM.cjk_flag(text)["cjk_sample"] == "未知"
+
+
+def test_ledger_flags_statistics_on_raw_data_after_cleaning():
+    clean = {"step": 2, "code": "df['a'].fillna(0, inplace=True)\ndf.drop(columns=['d'])", "stdout": ""}
+    assert "NO later step printed statistics" in OM.code_actions([clean], 0)
+    later = {"step": 3, "code": "print(df.describe())", "stdout": ""}
+    assert "NO later step printed statistics" not in OM.code_actions([clean, later], 0)
+
+
+def test_bar_chart_with_one_bar_per_row_is_warned_and_prompt_rules_present():
+    import report as RP
+    fig = {"data": [{"type": "bar", "x": list(range(891))}], "layout": {"title": {"text": "Rate"}}}
+    assert "CẢNH BÁO" in RP.chart_card(fig, "Rate")
+    assert "CẢNH BÁO" not in RP.chart_card({"data": [{"type": "bar", "x": [1, 2, 3]}], "layout": {}}, "t")
+    v2 = P.REPORT_WRITER_TEMPLATE_V2
+    assert "Describe a chart only by its type" in v2 and "never guess what a column means" in v2
+    assert "own knowledge" in v2

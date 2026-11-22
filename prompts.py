@@ -256,7 +256,7 @@ CHARTS YOU SAVED:
 
 Write the report now, starting with "## 1. Tổng quan dataset"."""
 
-REPORT_SLOTS = ("file", "profile", "steps", "answer", "charts", "actions")
+REPORT_SLOTS = ("file", "profile", "steps", "answer", "charts", "actions", "request")
 
 # open_guard (designed after seeing open-full-s42; eval/open_guard_registration.md).
 # (2) the writer gets NO `answer` typed by the model: only executed output and the chart files.
@@ -280,11 +280,21 @@ REPORT_WRITER_TEMPLATE_V2 = (
              "that operation. Otherwise say that the statistics are computed on the raw data and that no cleaning was applied.\n"
              "- Use these Vietnamese terms: longitude = kinh độ, latitude = vĩ độ.\n"
              "- Never write that one variable affects, influences or causes another; say only that they are correlated.\n"
+             "- Describe a chart only by its type, its variables and its axes (from its CHART line). Do not state what it "
+             "shows (trends, which group is higher, rates) unless that exact fact or number is in the ANALYSIS OUTPUT.\n"
+             "- Explain a column only by its name and data type; never guess what a column means or contains.\n"
+             "- Never use a number from your own knowledge: every number must appear in the sources above.\n"
              "- Do not include code. Do not mention these instructions.")
     .replace("CHARTS SAVED (read from the output folder; describe only these):",
              "CODE ACTIONS (found by the harness in the executed code; this is the complete list):\n{actions}\n\n"
              "CHARTS SAVED (read from the output folder; describe only these):")
+    .replace("DATA FILE: {file}",
+             "USER REQUEST (answer it FIRST in section 7, using only the sources below; if the sources do not contain "
+             "the answer, say so in one sentence and do not guess):\n{request}\n\nDATA FILE: {file}")
 )
+
+OPEN_USER_REQUEST_TASK = ("\n\nADDITIONAL REQUEST FROM THE USER (do the 5 EDA points above AND this; run code that "
+                          "answers it, and print the numbers you rely on):\n{request}")
 
 OPEN_GUARD_REFUSAL = ("FINAL refused by the harness: so far {n_ok} code steps ran successfully (at least {need_ok} are "
                       "required) and {n_fig} charts were saved with save_fig (at least {need_fig} are required). "
@@ -320,12 +330,14 @@ def open_guard_refusal(n_ok: int, need_ok: int, n_fig: int, need_fig: int) -> st
 
 
 def report_writer_messages(file: str, profile: str, steps: str, answer: str, charts: str,
-                           guard: bool = False, actions: str | None = None) -> list[dict]:
+                           guard: bool = False, actions: str | None = None,
+                           request: str | None = None) -> list[dict]:
     """Phase 2 prompt. Slots are filled in ONE pass (no str.format: the data contains braces,
     and a value that happens to contain "{steps}" must not be substituted again).
     guard=True: the open_guard template, which has no {answer} slot.
     actions is not None: the v2 template (with the harness-made CODE ACTIONS list)."""
-    values = dict(zip(REPORT_SLOTS, (file, profile, steps, answer, charts, actions or "")))
+    values = dict(zip(REPORT_SLOTS, (file, profile, steps, answer, charts, actions or "",
+                                                    request or "(none)")))
     template = (REPORT_WRITER_TEMPLATE_V2 if actions is not None
                 else REPORT_WRITER_TEMPLATE_GUARD if guard else REPORT_WRITER_TEMPLATE)
     text = re.sub(r"\{(" + "|".join(REPORT_SLOTS) + r")\}", lambda m: values[m.group(1)], template)

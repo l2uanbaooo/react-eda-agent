@@ -36,3 +36,13 @@ Cờ `open_guard_v2` (mặc định OFF; chỉ `app.py` bật, cùng `open_guard
 - Tối đa 3 lần từ chối (`guard_v2_max_refusals`); sau đó FINAL được chấp nhận và ghi `guard_gave_up = true`: phụ lục HTML và app ghi "không đạt ngưỡng biểu đồ", danh sách CODE ACTIONS ghi 0 biểu đồ. Không để hết 20 bước.
 - FINAL ở bước cuối luôn được chấp nhận.
 Chạy kiểm tra (khi có URL tunnel): titanic, california_housing và 6 dataset chính, seed 42. Chỉ mô tả, không tuyên bố cải thiện; không so trực tiếp với các run cũ.
+
+## Bổ sung: sửa lỗi sau báo cáo thứ 4 và ô yêu cầu của người dùng (2026-11-22; thiết kế sau khi thấy lỗi)
+
+Chỉ app bật (cùng cờ `report_writer_v2`); các run đã chấm giữ nguyên.
+- Template V2 thêm 3 quy tắc: chỉ mô tả biểu đồ theo loại, biến, trục (không nêu kết luận nếu số liệu không có trong output); chỉ giải thích cột bằng tên và kiểu;
+  không dùng số từ kiến thức riêng. Danh sách CODE ACTIONS thêm dòng "đã làm sạch nhưng không có bước nào sau đó in thống kê: số trong profile là của dữ liệu gốc";
+  thẻ CHART cảnh báo biểu đồ cột có > 50 cột (mỗi dòng một cột). Harness thay các từ Hán đã biết bằng tiếng Việt (bảng `CJK_GLOSSARY`; bản gốc lưu ở `report_agent_raw.md`), từ lạ vẫn bị gắn cờ.
+- **Yêu cầu của người dùng** (ô nhập trong app, tối đa 2000 ký tự): nối vào đề bài pha 1 ("ADDITIONAL REQUEST FROM THE USER ...") và vào template pha 2 (khối "USER REQUEST", trả lời ở mục 7, chỉ dùng nguồn có sẵn). Ghi trong `open_result.json` và hiện ở đầu báo cáo HTML.
+- Loader (`data.py`), thay đổi áp dụng cho mọi cấu hình nhưng **không đổi** cách đọc 14 bảng của bộ dữ liệu đóng băng (đã so sánh từng bảng: 0 khác biệt):
+  nhận UTF-16 (BOM), bỏ dòng mô tả trước tiêu đề (CSV và Excel), đếm dấu phân cách ngoài ngoặc kép, bỏ qua dòng sai số cột, mọi lỗi đọc file thành `DataLoadError` có thông báo rõ.

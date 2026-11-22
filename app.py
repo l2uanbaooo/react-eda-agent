@@ -1,12 +1,11 @@
-"""Streamlit demo (GD7): upload a data file -> open mode (agent does the EDA and
-writes the report) -> the HTML report of report.py, shown in the page.
+"""Streamlit demo (GD7): pick a data FOLDER (or upload a file) -> preview the data -> optionally write your own
+analysis request -> open mode (the agent does the EDA and writes the report) -> the HTML report of report.py.
 
-Run (from the project root, with the Kaggle tunnel URL in EDA_OLLAMA_URL):
+Run (from the project root):
     .venv\\Scripts\\streamlit.exe run app.py
 
-The page only collects the file and displays results; all work is done by
-analyze_upload(), which calls exactly open_mode.run_open() and
-report.build_open_report() (the functions used for the evaluated reports).
+The page only collects input and displays results; all work is done by analyze_file(), which calls exactly
+open_mode.run_open() and report.build_open_report() (the functions used for the evaluated reports).
 """
 from __future__ import annotations
 
@@ -23,9 +22,13 @@ if str(ROOT) not in sys.path:
 import open_mode  # noqa: E402
 import report  # noqa: E402
 from config import load_config  # noqa: E402
+from data import FORMATS, DataLoadError, preview  # noqa: E402
 
-SUPPORTED = (".csv", ".tsv", ".txt", ".xlsx", ".json", ".jsonl", ".parquet")
+SUPPORTED = tuple(sorted(FORMATS))                 # one list of formats everywhere (data.FORMATS)
 MAX_UPLOAD_MB = 50
+MAX_FILES_LISTED = 300
+MAX_LIST_DEPTH = 4
+DEFAULT_FOLDER = ROOT / "demo_data"
 PINNED_PANDAS = "2.2.3"          # requirements: pandas 3.x changes the string dtype
 # Demo configuration, decided by the pre-registered criteria in eval/open_guard_registration.md:
 # open_guard_lite met C1 and C3 on open-lite-s42 (eval/OPEN_FACTCHECK_lite_s42.md); open_guard stays OFF.
@@ -34,6 +37,7 @@ DEMO_OVERRIDES = {"open_guard_lite": True, "open_guard": False, "error_hint_v2":
 # Fixed warning shown on every page (share from eval/OPEN_FACTCHECK_lite_s42.md: 7/43 claims wrong or fabricated)
 DEMO_WARNING = ("Báo cáo do model 14B viết; khoảng 16% khẳng định có thể sai, "
                 "hãy kiểm tra số liệu trước khi dùng.")
+SKIP_DIRS = {"__pycache__", "node_modules", ".git", ".venv", "venv"}
 
 
 class UploadError(ValueError):
@@ -72,22 +76,44 @@ def save_upload(name: str, data: bytes, upload_root: Path) -> tuple[Path, str]:
     return folder, fname
 
 
-def analyze_upload(name: str, data: bytes, cfg=None, llm=None) -> dict:
-    """Upload -> open mode (phase 1 EDA + phase 2 one writer call) -> HTML report."""
-    cfg = (cfg or load_config()).replace(**DEMO_OVERRIDES)
-    if llm is None:
-        from llm import OllamaClient
-        llm = OllamaClient(cfg)
+# ----------------------------------------------------------------------------
+# Folder import
+# ----------------------------------------------------------------------------
+def list_data_files(folder: str | Path) -> tuple[Path, list[dict]]:
+    """(resolved folder, readable data files found below it): relative path, format, size. Looks at most
+    MAX_LIST_DEPTH levels deep and lists at most MAX_FILES_LISTED files; skips hidden and tool folders."""
+    text = str(folder or "").strip().strip('"')
+    if not text:
+        raise UploadError("Hãy nhập đường dẫn thư mục dữ liệu.")
+    root = Path(text).expanduser()
+    if not root.is_dir():
+        raise UploadError(f"Không tìm thấy thư mục: {root}")
+    root = root.resolve()
+    files = []
+    for p in sorted(root.rglob("*")):
+        rel = p.relative_to(root)
+        if (not p.is_file() or p.suffix.lower() not in FORMATS or len(rel.parts) > MAX_LIST_DEPTH
+                or any(part.startswith(".") or part in SKIP_DIRS for part in rel.parts)):
+            continue
+        files.append({"rel": rel.as_posix(), "format": FORMATS[p.suffix.lower()],
+                      "size_kb": round(p.stat().st_size / 1024, 1)})
+        if len(files) >= MAX_FILES_LISTED:
+            break
+    return root, files
+
+
+def analyze_file(folder: Path, rel: str, cfg, llm, user_prompt: str | None = None) -> dict:
+    """One data file (relative to `folder`, which the sandbox mounts read-only as /data) -> open mode -> HTML report."""
+    cfg = cfg.replace(**DEMO_OVERRIDES)
     runs = Path(cfg.runs_dir)
-    folder, fname = save_upload(name, data, runs / "_uploads")
     ucfg = cfg.replace(datasets_dir=str(folder))
-    run_dir = runs / f"app-{folder.name}"
+    run_dir = runs / f"app-{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
     open_mode.prepare_manifest(run_dir, ucfg)
-    res = open_mode.run_open(ucfg, llm, fname, run_dir)
-    out = {"result": res, "html_path": None, "report_md_path": None, "error": None}
+    res = open_mode.run_open(ucfg, llm, rel, run_dir, user_prompt=user_prompt)
+    out = {"result": res, "file": rel, "html_path": None, "report_md_path": None, "error": None}
     p2 = res.get("phase2") or {}
     if p2.get("status") in ("ok", "incomplete"):          # "incomplete" (open_guard): a notice, not a report
-        rep_dir = report.build_open_report(run_dir, res["name"], fname, folder, runs / "_reports")
+        rep_dir = report.build_open_report(run_dir, res["name"], rel, folder, runs / "_reports")
         out["html_path"] = rep_dir / "report.html"
         out["report_md_path"] = run_dir / "open" / res["name"] / "report_agent.md"
     else:
@@ -95,18 +121,87 @@ def analyze_upload(name: str, data: bytes, cfg=None, llm=None) -> dict:
     return out
 
 
+def analyze_upload(name: str, data: bytes, cfg=None, llm=None, user_prompt: str | None = None) -> dict:
+    """Upload -> open mode (phase 1 EDA + phase 2 one writer call) -> HTML report."""
+    cfg = cfg or load_config()
+    if llm is None:
+        from llm import OllamaClient
+        llm = OllamaClient(cfg)
+    folder, fname = save_upload(name, data, Path(cfg.runs_dir) / "_uploads")
+    return analyze_file(folder, fname, cfg, llm, user_prompt)
+
+
+# ----------------------------------------------------------------------------
+# UI
+# ----------------------------------------------------------------------------
+def show_preview(st, pv: dict) -> None:
+    sheets = pv["sheets"]
+    tabs = st.tabs([str(s["name"] or pv["file"]) for s in sheets]) if len(sheets) > 1 else [st.container()]
+    for tab, s in zip(tabs, sheets):
+        with tab:
+            if s["error"]:
+                st.error(f"Không đọc được sheet: {s['error']}")
+                continue
+            src = s.get("source", {})
+            notes = []
+            if src.get("skipped_title_lines"):
+                notes.append(f"bỏ {src['skipped_title_lines']} dòng mô tả trước tiêu đề")
+            if src.get("header_row"):
+                notes.append(f"tiêu đề ở dòng {src['header_row'] + 1}")
+            if src.get("bad_lines_skipped"):
+                notes.append("đã bỏ qua các dòng sai số cột")
+            if src.get("sep"):
+                notes.append(f"phân cách {src['sep']!r}, thập phân {src['decimal']!r}, mã hóa {src['encoding']}")
+            st.caption(f"{s['shape'][0]} dòng x {s['shape'][1]} cột" + ("; " + "; ".join(notes) if notes else ""))
+            st.dataframe(s["head"], use_container_width=True)
+            st.dataframe([{"Cột": c["name"], "Kiểu": c["dtype"], "Thiếu": c["missing"], "Ví dụ": c["example"]}
+                          for c in s["columns"]], use_container_width=True, hide_index=True)
+
+
+def show_result(st, components, out: dict, key: str) -> None:
+    res = out["result"]
+    p1, g, p2 = res["phase1"], res.get("grounding") or {}, res.get("phase2") or {}
+    if res.get("user_prompt"):
+        st.info(f"Yêu cầu của bạn: {res['user_prompt']}")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Pha 1: số bước", f"{p1['steps']}/{p1['max_steps']}", p1["status"])
+    c2.metric("Lần chạy code / lỗi", f"{p1['n_exec']} / {p1['n_exec_errors']}")
+    c3.metric("Con số không có nguồn (chỉ số thô)", f"{g.get('ungrounded', '-')}/{g.get('numbers', '-')}")
+    if p2.get("status") == "incomplete":
+        why = {"retry_exhausted": f"agent gặp {p1['n_exec_errors']} lỗi code liên tiếp và hết số lần tự sửa",
+               "max_steps": f"agent chưa kết thúc sau {p1['max_steps']} bước"}.get(p1["status"], f"trạng thái {p1['status']}")
+        st.warning(f"Phân tích chưa hoàn tất ({why}); không có báo cáo 7 mục. Có thể thử lại hoặc dùng một tệp khác.")
+    if p1.get("guard_gave_up"):
+        st.warning("Không đạt ngưỡng biểu đồ: agent không tạo đủ biểu đồ sau các lần nhắc, nên báo cáo có thể không có biểu đồ.")
+    if p2.get("cjk_flag"):
+        st.warning(f"Báo cáo còn {p2['cjk_chars']} ký tự CJK chưa thay được (ví dụ: {p2['cjk_sample']}).")
+    if out["error"]:
+        st.error(f"Không có báo cáo: {out['error']}")
+        return
+    html_text = out["html_path"].read_text(encoding="utf-8")
+    components.html(html_text, height=1400, scrolling=True)
+    st.download_button("Tải báo cáo HTML", html_text, file_name=f"report_{Path(out['file']).stem}.html",
+                       mime="text/html", key=f"dl_html_{key}")
+    st.download_button("Tải báo cáo Markdown", out["report_md_path"].read_text(encoding="utf-8"),
+                       file_name=f"report_{Path(out['file']).stem}.md", mime="text/markdown", key=f"dl_md_{key}")
+
+
 def main() -> None:
+    import pandas as pd
     import streamlit as st
     import streamlit.components.v1 as components
     from llm import OllamaClient
 
+    @st.cache_data(show_spinner="Đang đọc dữ liệu...")
+    def cached_preview(path: str, mtime: float) -> dict:
+        return preview(path)
+
     st.set_page_config(page_title="ReAct EDA Agent", layout="wide")
     st.title("ReAct EDA Agent: phân tích khám phá dữ liệu tự động")
     st.warning(DEMO_WARNING, icon="⚠️")
-    st.caption("Tải lên một tệp dữ liệu. Agent tự chạy code trong sandbox để phân tích (pha 1), rồi viết báo cáo "
-               "tiếng Việt bằng một lượt gọi LLM, không chạy thêm code (pha 2).")
+    st.caption("Chọn thư mục dữ liệu, xem trước, (tuỳ chọn) viết yêu cầu phân tích của bạn. Agent tự chạy code trong sandbox "
+               "(pha 1), rồi viết báo cáo tiếng Việt bằng một lượt gọi LLM, không chạy thêm code (pha 2).")
     cfg = load_config()
-    import pandas as pd
     if pd.__version__ != PINNED_PANDAS:
         st.warning(f"Streamlit đang chạy với pandas {pd.__version__} (dự án pin {PINNED_PANDAS}): có thể bạn không mở app "
                    "bằng .venv. Hãy chạy `.\\.venv\\Scripts\\streamlit.exe run app.py`.")
@@ -132,39 +227,63 @@ def main() -> None:
                 st.success(f"Sẵn sàng: {cfg.ollama_url}")
             else:
                 st.error(f"Không kết nối được {cfg.ollama_url}: {h.get('error')}")
-    up = st.file_uploader("Tệp dữ liệu", type=[s.lstrip(".") for s in SUPPORTED])
-    if up is None or not st.button("Phân tích", type="primary", disabled=url is None):
-        return
-    with st.spinner("Agent đang phân tích dữ liệu và viết báo cáo (vài phút)..."):
+
+    source = st.radio("Nguồn dữ liệu", ["Thư mục trên máy", "Tải một file lên"], horizontal=True, key="source")
+    jobs: list[tuple[Path, str]] = []                          # (folder, relative file) to analyze
+    if source == "Thư mục trên máy":
+        folder_text = st.text_input("Đường dẫn thư mục dữ liệu", value=str(DEFAULT_FOLDER), key="folder_path",
+                                    help="Thư mục chứa csv, tsv, txt, xlsx, json, jsonl, parquet (tìm tới 4 cấp thư mục con). "
+                                         "Mặc định là demo_data, đã sắp theo chủ đề.")
         try:
-            out = analyze_upload(up.name, up.getvalue(), cfg)
+            root, files = list_data_files(folder_text)
         except UploadError as e:
             st.error(str(e))
-            return
-    res = out["result"]
-    p1, g = res["phase1"], res.get("grounding") or {}
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Pha 1: số bước", f"{p1['steps']}/{p1['max_steps']}", p1["status"])
-    c2.metric("Lần chạy code / lỗi", f"{p1['n_exec']} / {p1['n_exec_errors']}")
-    c3.metric("Con số không có nguồn (chỉ số thô)", f"{g.get('ungrounded', '-')}/{g.get('numbers', '-')}")
-    p2 = res.get("phase2") or {}
-    if p2.get("status") == "incomplete":
-        why = {"retry_exhausted": f"agent gặp {p1['n_exec_errors']} lỗi code liên tiếp và hết số lần tự sửa",
-               "max_steps": f"agent chưa kết thúc sau {p1['max_steps']} bước"}.get(p1["status"], f"trạng thái {p1['status']}")
-        st.warning(f"Phân tích chưa hoàn tất ({why}); không có báo cáo 7 mục. "
-                   "Có thể thử lại hoặc dùng một tệp khác.")
-    if p1.get("guard_gave_up"):
-        st.warning("Không đạt ngưỡng biểu đồ: agent không tạo đủ biểu đồ sau các lần nhắc, nên báo cáo có thể không có biểu đồ.")
-    if p2.get("cjk_flag"):
-        st.warning(f"Báo cáo có {p2['cjk_chars']} ký tự CJK (ví dụ: {p2['cjk_sample']}).")
-    if out["error"]:
-        st.error(f"Không có báo cáo: {out['error']}")
-        return
-    html_text = out["html_path"].read_text(encoding="utf-8")
-    components.html(html_text, height=1400, scrolling=True)
-    st.download_button("Tải báo cáo HTML", html_text, file_name="report.html", mime="text/html")
-    st.download_button("Tải báo cáo Markdown", out["report_md_path"].read_text(encoding="utf-8"),
-                       file_name="report.md", mime="text/markdown")
+            files, root = [], None
+        if root is not None:
+            if not files:
+                st.warning(f"Không có file dữ liệu được hỗ trợ trong {root} (hỗ trợ: {', '.join(SUPPORTED)}).")
+            else:
+                st.dataframe(files, use_container_width=True, hide_index=True,
+                             column_config={"rel": "File", "format": "Loại", "size_kb": "KB"})
+                picked = st.multiselect("File cần phân tích (chọn một hoặc nhiều)", [f["rel"] for f in files],
+                                        default=[files[0]["rel"]], key="picked_files")
+                jobs = [(root, rel) for rel in picked]
+    else:
+        upload = st.file_uploader("Tệp dữ liệu", type=[s.lstrip(".") for s in SUPPORTED])
+        if upload is not None:
+            try:
+                folder, fname = save_upload(upload.name, upload.getvalue(), Path(cfg.runs_dir) / "_uploads")
+                jobs = [(folder, fname)]
+            except UploadError as e:
+                st.error(str(e))
+
+    for root, rel in jobs:                                     # preview before analysing
+        with st.expander(f"Xem trước dữ liệu: {rel}", expanded=len(jobs) == 1):
+            p = root / rel
+            try:
+                show_preview(st, cached_preview(str(p), p.stat().st_mtime))
+            except DataLoadError as e:
+                st.error(f"Không đọc được file: {e}")
+
+    prompt = st.text_area("Yêu cầu phân tích của bạn (tuỳ chọn)", key="user_prompt", max_chars=open_mode.MAX_USER_PROMPT,
+                          placeholder="Ví dụ: So sánh tỉ lệ sống sót theo giới tính và hạng vé; vẽ biểu đồ cho kết quả đó.",
+                          help="Agent vẫn làm EDA tổng quát, rồi làm thêm yêu cầu này và trả lời trong mục 7 của báo cáo.")
+    if st.button("Phân tích", type="primary", disabled=url is None or not jobs):
+        llm = OllamaClient(cfg)
+        results = []
+        bar = st.progress(0.0)
+        for i, (root, rel) in enumerate(jobs):
+            with st.spinner(f"Agent đang phân tích {rel} ({i + 1}/{len(jobs)}), vài phút..."):
+                results.append(analyze_file(root, rel, cfg, llm, prompt))
+            bar.progress((i + 1) / len(jobs))
+        st.session_state["results"] = results             # survives the reruns caused by the download buttons
+    results = st.session_state.get("results") or []
+    if len(results) == 1:
+        show_result(st, components, results[0], "0")
+    elif results:
+        for tab, (i, out) in zip(st.tabs([r["file"] for r in results]), enumerate(results)):
+            with tab:
+                show_result(st, components, out, str(i))
 
 
 if __name__ == "__main__":

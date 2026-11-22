@@ -24,6 +24,7 @@ holding 34 and "34" stays object (pd.read_json would silently coerce it).
 """
 from __future__ import annotations
 
+import csv
 import json
 import os
 import re
@@ -64,6 +65,11 @@ def detect_format(path: str | Path) -> str:
 def _read_head(path: Path, n: int = 65536) -> tuple[str, str]:
     """Decode the first n bytes; returns (text, encoding for pandas)."""
     raw = path.read_bytes()[:n]
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):  # UTF-16 with BOM (Excel "Unicode text")
+        try:
+            return raw[:len(raw) - len(raw) % 2].decode("utf-16"), "utf-16"
+        except UnicodeDecodeError:
+            pass
     for enc in ("utf-8-sig", "cp1252", "latin-1"):
         for cut in range(4):  # the cut may split a multi-byte UTF-8 character
             try:
@@ -73,18 +79,27 @@ def _read_head(path: Path, n: int = 65536) -> tuple[str, str]:
     return raw.decode("latin-1"), "latin-1"
 
 
+def _nsep(line: str, sep: str) -> int:
+    """Number of separators OUTSIDE quotes ("1,031,800.00" is one field)."""
+    try:
+        return len(next(csv.reader([line], delimiter=sep))) - 1
+    except (csv.Error, StopIteration):
+        return line.count(sep)
+
+
 def sniff_csv(text: str) -> tuple[str, str]:
-    """Return (sep, decimal) from the first lines of a delimited text file."""
+    """Return (sep, decimal) from the first lines of a delimited text file. The separator is the candidate whose
+    per-line count is the most consistent (a few title lines before the header do not matter)."""
     lines = [ln for ln in text.splitlines()[:50] if ln.strip()]
     if not lines:
         return ",", "."
     best, best_score = ",", (-1.0, -1)
     for sep in _CANDIDATE_SEPS:
-        counts = [ln.count(sep) for ln in lines]
-        if counts[0] == 0:
+        counts = [_nsep(ln, sep) for ln in lines]
+        modal, freq = Counter(counts).most_common(1)[0]
+        if modal == 0:
             continue
-        consistency = sum(c == counts[0] for c in counts) / len(counts)
-        score = (consistency, counts[0])
+        score = (freq / len(counts), modal)
         if score > best_score:
             best, best_score = sep, score
     decimal = "."
@@ -98,6 +113,24 @@ def sniff_csv(text: str) -> tuple[str, str]:
         if comma > dot:
             decimal = ","
     return best, decimal
+
+
+def header_skip(text: str, sep: str) -> int:
+    """Number of physical lines to skip before the header: title or metadata lines whose number of fields
+    differs from the table below. 0 when the first non-blank line already looks like a table row."""
+    raw = text.splitlines()[:60]
+    idx = [i for i, ln in enumerate(raw) if ln.strip()]
+    if len(idx) < 3:
+        return 0
+    counts = {i: _nsep(raw[i], sep) for i in idx}
+    modal, _ = Counter(counts.values()).most_common(1)[0]
+    if modal == 0 or counts[idx[0]] == modal:
+        return 0
+    for pos, i in enumerate(idx[:30]):
+        rest = [counts[j] for j in idx[pos:]]
+        if counts[i] == modal and sum(c == modal for c in rest) / len(rest) >= 0.8:
+            return i
+    return 0
 
 
 # ----------------------------------------------------------------------------
@@ -172,31 +205,52 @@ def _json_frame(path: Path) -> pd.DataFrame:
 # ----------------------------------------------------------------------------
 # Public loader
 # ----------------------------------------------------------------------------
-def load_data(path: str | Path, sheet: str | int | None = None, *, sep: str | None = None,
-              decimal: str | None = None, encoding: str | None = None,
-              sheet_policy: str | None = None) -> pd.DataFrame:
-    """Load any supported file into a DataFrame. df.attrs["source"] says how.
+def excel_header_row(path: Path, sheet: str, scan_rows: int = 30) -> int:
+    """Index of the header row of a sheet: the first row that is (nearly) as full as the fullest of the first
+    rows. Title lines above the table are skipped; a table that starts at row 0 gives 0."""
+    from openpyxl import load_workbook
+    wb = load_workbook(path, read_only=True, data_only=True)
+    try:
+        counts = [sum(v not in (None, "") for v in row) for row in wb[sheet].iter_rows(max_row=scan_rows, values_only=True)]
+    finally:
+        wb.close()
+    top = max(counts, default=0)
+    if top < 2:
+        return 0
+    for i, c in enumerate(counts):
+        if c >= 0.6 * top:
+            return i
+    return 0
 
-    sheet_policy ("largest"/"first") only matters for Excel with sheet=None;
-    None = environment variable EDA_DEFAULT_SHEET, else "largest".
-    """
-    path = Path(path)
-    if not path.exists():
-        raise DataLoadError(f"File not found: {path}")
+
+def _load(path: Path, sheet, sep, decimal, encoding, sheet_policy) -> pd.DataFrame:
     fmt = detect_format(path)
     info: dict = {"file": path.name, "format": fmt}
     if fmt in ("csv", "tsv"):
         head, enc = _read_head(path)
+        if not head.strip():
+            raise DataLoadError(f"{path.name}: the file is empty")
         s, d = sniff_csv(head)
         if fmt == "tsv":
             s = "\t"
         sep, decimal, encoding = sep or s, decimal or d, encoding or enc
-        df = pd.read_csv(path, sep=sep, decimal=decimal, encoding=encoding, low_memory=False)
+        skip = header_skip(head, sep)
+        try:
+            df = pd.read_csv(path, sep=sep, decimal=decimal, encoding=encoding, low_memory=False, skiprows=skip or None)
+        except pd.errors.ParserError:      # ragged rows: keep the good rows and say so
+            df = pd.read_csv(path, sep=sep, decimal=decimal, encoding=encoding, skiprows=skip or None,
+                             engine="python", on_bad_lines="skip")
+            info["bad_lines_skipped"] = True
         info.update(sep=sep, decimal=decimal, encoding=encoding)
+        if skip:
+            info["skipped_title_lines"] = skip
     elif fmt == "excel":
         name = _pick_sheet(path, sheet, sheet_policy)
-        df = pd.read_excel(path, sheet_name=name, engine="openpyxl")
+        row = excel_header_row(path, name)
+        df = pd.read_excel(path, sheet_name=name, engine="openpyxl", header=row)
         info.update(sheet=name)
+        if row:
+            info["header_row"] = row
     elif fmt == "json":
         df = _json_frame(path)
     elif fmt == "jsonl":
@@ -205,6 +259,32 @@ def load_data(path: str | Path, sheet: str | int | None = None, *, sep: str | No
         df = pd.read_parquet(path)
     df.attrs["source"] = info
     return df
+
+
+def load_data(path: str | Path, sheet: str | int | None = None, *, sep: str | None = None,
+              decimal: str | None = None, encoding: str | None = None,
+              sheet_policy: str | None = None) -> pd.DataFrame:
+    """Load any supported file into a DataFrame. df.attrs["source"] says how.
+
+    sheet_policy ("largest"/"first") only matters for Excel with sheet=None;
+    None = environment variable EDA_DEFAULT_SHEET, else "largest".
+    Every failure is a DataLoadError with a message a person can act on.
+    """
+    path = Path(path)
+    if not path.exists():
+        raise DataLoadError(f"File not found: {path}")
+    try:
+        return _load(path, sheet, sep, decimal, encoding, sheet_policy)
+    except DataLoadError:
+        raise
+    except pd.errors.EmptyDataError:
+        raise DataLoadError(f"{path.name}: the file is empty or has no columns") from None
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        raise DataLoadError(f"{path.name}: not valid {detect_format(path).upper()} ({type(e).__name__}: {str(e)[:120]})") from None
+    except Exception as e:  # noqa: BLE001 - pandas/openpyxl/pyarrow raise many unrelated types
+        kind = detect_format(path)
+        raise DataLoadError(f"{path.name}: cannot be read as {kind} ({type(e).__name__}: {str(e)[:160]}). "
+                            "Check that the file is not corrupted and has the right extension.") from None
 
 
 # ----------------------------------------------------------------------------
@@ -322,3 +402,37 @@ def profile_file(path: str | Path, sheet: str | int | None = None, max_chars: in
         head.append(f"PROFILED SHEET: {name} (load it with load_data(path, sheet={name!r}))")
     body = profile(df, max_chars=max(500, max_chars - sum(len(h) + 1 for h in head)))
     return "\n".join(head + [body])
+
+
+# ----------------------------------------------------------------------------
+# Preview for the UI (before any analysis)
+# ----------------------------------------------------------------------------
+def preview(path: str | Path, max_rows: int = 8, max_sheets: int = 12) -> dict:
+    """What the user sees before analysing a file: per sheet the shape, the columns (dtype, missing, example)
+    and the first rows. Never raises for a bad sheet (the error is shown for that sheet); raises DataLoadError
+    when the file itself cannot be read."""
+    path = Path(path)
+    if not path.exists():
+        raise DataLoadError(f"File not found: {path}")
+    fmt = detect_format(path)
+    names = [s["name"] for s in list_sheets(path)][:max_sheets] if fmt == "excel" else [None]
+    if fmt == "excel" and not names:
+        raise DataLoadError(f"{path.name}: workbook has no sheets")
+    sheets = []
+    for name in names:
+        try:
+            df = load_data(path, sheet=name)
+        except DataLoadError as e:
+            if fmt != "excel":
+                raise
+            sheets.append({"name": name, "error": str(e), "columns": [], "head": None, "shape": (0, 0)})
+            continue
+        cols = []
+        for c in df.columns:
+            s = df[c]
+            ex = s.dropna()
+            cols.append({"name": str(c), "dtype": str(s.dtype), "missing": int(s.isna().sum()),
+                         "example": _fmt(ex.iloc[0]) if len(ex) else ""})
+        sheets.append({"name": name, "error": None, "shape": df.shape, "columns": cols,
+                       "head": df.head(max_rows).astype(str), "source": df.attrs.get("source", {})})
+    return {"file": path.name, "format": fmt, "size_bytes": path.stat().st_size, "sheets": sheets}

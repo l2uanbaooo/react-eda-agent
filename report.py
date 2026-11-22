@@ -408,7 +408,9 @@ def chart_card(fig: dict, title: str) -> str:
     for tr in fig.get("data") or []:
         pts = tr.get("x") or tr.get("y") or tr.get("values") or tr.get("z") or []
         n = len(pts) if isinstance(pts, list) else (pts.get("shape", "?") if isinstance(pts, dict) else "?")
-        series.append(f"{tr.get('name') or '(không tên)'} [{tr.get('type', 'scatter')}, {n} điểm]")
+        warn = (" (CẢNH BÁO: cột cho từng dòng dữ liệu, không phải đại lượng đã gộp nhóm; trục y không phải tỉ lệ hay tổng)"
+                if tr.get("type") == "bar" and isinstance(n, int) and n > 50 else "")
+        series.append(f"{tr.get('name') or '(không tên)'} [{tr.get('type', 'scatter')}, {n} điểm]{warn}")
     types = sorted({str(tr.get("type", "scatter")) for tr in fig.get("data") or []})
     return (f"CHART: loại={', '.join(types) or '?'}; tiêu đề={title or '(không có)'}; "
             f"trục x={_axis_title(lay, 'xaxis')}; trục y={_axis_title(lay, 'yaxis')}; "
@@ -595,6 +597,8 @@ def build_open_report(run_dir: Path, name: str, dataset: str, datasets_dir: Path
     figs_html = "".join(_html_block(chart(f, _fig_title(f, n), "agent", name), counter) for n, f in figures)
     before7, rest = _split_before_section(report_md, 7)
     body = md_to_html(before7) + figs_html + md_to_html(rest)
+    if res.get("user_prompt"):
+        body = (f"<div class='finding'><p><b>Yêu cầu của bạn:</b> {html.escape(res['user_prompt'])}</p></div>" + body)
     # appendix: how the report was made + the deterministic profile of the file (not given to the judges)
     p1, p2, g = res["phase1"], res["phase2"] or {}, res.get("grounding") or {}
     exp = manifest.get("experiment", {})
@@ -626,7 +630,7 @@ def build_open_report(run_dir: Path, name: str, dataset: str, datasets_dir: Path
         _deterministic_sections(sec, frames, sheets)
     except DataLoadError as e:
         sec[0].append(p(f"Không đọc được tệp: {e}"))
-    auto = "".join(f"<h4>{html.escape(SECTIONS[i])} (tự động)</h4>"
+    auto = "".join(f"<h4>{html.escape(SECTIONS[i])}</h4>"
                    + "".join(_html_block(b, counter) for b in sec[i] if b["kind"] != "chart")
                    for i in (1, 2, 3, 4) if sec[i])
     from plotly.offline import get_plotlyjs

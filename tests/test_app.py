@@ -117,3 +117,70 @@ def test_demo_enables_all_post_hoc_flags_and_checks_pandas():
                                   "report_writer_v2": True}
     import pandas as pd
     assert pd.__version__ == APP.PINNED_PANDAS
+
+
+# --------------------------------------------------------------------------
+# folder import, data preview, user prompt
+# --------------------------------------------------------------------------
+def test_list_data_files_reads_a_folder_recursively(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a" / "x.csv").write_text("c\n1\n", encoding="utf-8")
+    (tmp_path / "y.xlsx").write_bytes(b"not read here")
+    (tmp_path / "notes.docx").write_bytes(b"x")
+    (tmp_path / ".hidden").mkdir()
+    (tmp_path / ".hidden" / "z.csv").write_text("c\n1\n", encoding="utf-8")
+    root, files = APP.list_data_files(tmp_path)
+    assert root == tmp_path.resolve() and [f["rel"] for f in files] == ["a/x.csv", "y.xlsx"]
+    assert files[0]["format"] == "csv"
+    with pytest.raises(APP.UploadError):
+        APP.list_data_files(tmp_path / "missing")
+    with pytest.raises(APP.UploadError):
+        APP.list_data_files("")
+
+
+def test_demo_data_folder_is_organised_and_complete():
+    root, files = APP.list_data_files(APP.DEFAULT_FOLDER)
+    rels = [f["rel"] for f in files]
+    assert len(rels) == 11 and "07_du_lieu_thuc/titanic.csv" in rels and "02_nhan_su/hr.xlsx" in rels
+    assert not any(r.startswith("datasets") for r in rels)
+    for rel in rels:                                          # every demo file can be previewed
+        from data import preview
+        pv = preview(root / rel)
+        assert pv["sheets"] and all(s["error"] is None for s in pv["sheets"])
+
+
+def test_analyze_file_from_a_folder_with_user_prompt(tmp_path):
+    folder = tmp_path / "mydata" / "sub"
+    folder.mkdir(parents=True)
+    (folder / "t.csv").write_text("city,sales\nHanoi,10\nHue,20\nHanoi,30\nDa Nang,40\n", encoding="utf-8")
+    cfg = load_config(env={}, sandbox_mode="subprocess", step_timeout_s=10, hard_timeout_grace_s=6,
+                      runs_dir=str(tmp_path / "runs"))
+    llm = PathAwareLLM([
+        "```python\ndf = load_data({DATA})\nprint(df.groupby('city').sales.sum())\n```",
+        "```python\nfig = px.bar(df.groupby('city').sales.sum().reset_index(), x='city', y='sales', title='S')\n"
+        "save_fig(fig, 'c1')\nfig = px.histogram(df, x='sales', title='H')\nsave_fig(fig, 'c2')\n```",
+        "FINAL: done",
+        REPORT,
+    ])
+    out = APP.analyze_file((tmp_path / "mydata").resolve(), "sub/t.csv", cfg, llm, "So sánh doanh số theo thành phố")
+    assert out["error"] is None and out["result"]["user_prompt"] == "So sánh doanh số theo thành phố"
+    assert "/mydata/sub/t.csv" in llm.path.replace("\\", "/")           # the folder itself is the sandbox's /data
+    assert "ADDITIONAL REQUEST FROM THE USER" in llm.calls[0][1]["content"]
+    assert "So sánh doanh số theo thành phố" in llm.calls[0][1]["content"]
+    writer = llm.calls[-1][1]["content"]
+    assert "USER REQUEST (answer it FIRST in section 7" in writer and "So sánh doanh số theo thành phố" in writer
+    html = out["html_path"].read_text(encoding="utf-8").split("</head>", 1)[1]
+    assert "Yêu cầu của bạn:" in html and "So sánh doanh số theo thành phố" in html
+
+
+def test_page_has_folder_preview_and_prompt_widgets():
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
+    assert not at.exception
+    assert at.text_input(key="folder_path").value == str(APP.DEFAULT_FOLDER)
+    assert at.text_area(key="user_prompt").value == ""
+    assert len(at.multiselect(key="picked_files").options) == 11
+    assert any("Xem trước dữ liệu" in e.label for e in at.expander)
+    at.text_input(key="folder_path").set_value(str(ROOT / "no_such_folder")).run()
+    assert any("Không tìm thấy thư mục" in e.value for e in at.error)

@@ -135,21 +135,26 @@ def code_actions(steps: list[dict], n_figures: int) -> str:
     lines.append(f"- Charts saved: {n_figures}")
     if n_figures == 0:
         lines.append("- => NO chart exists: section 6 must say so.")
-    if not any(op in s["code"] for s in real for op in CLEANING_OPS):
+    clean_steps = [s["step"] for s in real if any(op in s["code"] for op in CLEANING_OPS)]
+    if not clean_steps:
         lines.append("- => NO data cleaning was applied by code: every statistic describes the raw data.")
+    elif not any(s["step"] > clean_steps[0] and any(op in s["code"] for op in ANALYSIS_OPS) for s in real):
+        lines.append("- => Cleaning was executed, but NO later step printed statistics: the numbers in the DATA PROFILE "
+                     "describe the RAW data. Never say they were computed after cleaning.")
     if not any("corr(" in s["code"] for s in real):
         lines.append("- => Correlations were NOT computed by code in this analysis (they can only be quoted from the DATA PROFILE).")
     return "\n".join(lines)
 
 
 def build_writer_messages(cfg, file_label: str, profile: str, steps: list[dict], answer, answer_found: bool,
-                          figures: list[tuple[str, dict]]) -> tuple[list[dict], dict]:
+                          figures: list[tuple[str, dict]], request: str | None = None) -> tuple[list[dict], dict]:
     from report import chart_card, _fig_title
     guard = writer_guard(cfg)
     if guard:
         steps = without_typed_answer(steps)
     fixed = sum(len(m["content"]) for m in P.report_writer_messages(
-        "", "", "", "", "", guard=guard, actions="" if (guard and cfg.report_writer_v2) else None)) + 400
+        "", "", "", "", "", guard=guard, actions="" if (guard and cfg.report_writer_v2) else None,
+        request="x" * MAX_USER_PROMPT)) + 400
     room = writer_input_budget(cfg) - fixed - len(file_label)
     prof = truncate_middle(profile, min(3000, room // 4))
     if guard:
@@ -161,11 +166,28 @@ def build_writer_messages(cfg, file_label: str, profile: str, steps: list[dict],
     charts = truncate_middle(charts, 1200)
     steps_text, cut = format_steps(steps, room - len(prof) - len(ans) - len(charts))
     actions = code_actions(steps, len(figures)) if (guard and cfg.report_writer_v2) else None
-    msgs = P.report_writer_messages(file_label, prof, steps_text, ans, charts, guard=guard, actions=actions)
+    msgs = P.report_writer_messages(file_label, prof, steps_text, ans, charts, guard=guard, actions=actions,
+                                    request=request)
     info = {"prompt_chars": sum(len(m["content"]) for m in msgs), "budget_chars": writer_input_budget(cfg),
             "steps_included": len(steps), "steps_shortened": cut, "profile_shortened": prof != profile,
             "answer_given_to_writer": not guard, "writer_v2": actions is not None}
     return msgs, info
+
+
+CJK_GLOSSARY = {"这些问题": "các vấn đề này", "填补": "điền", "因果": "nhân quả", "关系": "quan hệ", "相关": "tương quan",
+                "数据": "dữ liệu", "缺失": "thiếu", "异常": "ngoại lệ", "平均": "trung bình", "分析": "phân tích",
+                "结果": "kết quả", "图表": "biểu đồ"}
+
+
+def fix_cjk(text: str) -> tuple[str, dict]:
+    """Replace the Chinese words the writer model is known to slip into a Vietnamese report. Returns the text
+    and {word: count} of what was replaced; anything not in the glossary stays and is flagged by cjk_flag."""
+    done = {}
+    for zh in sorted(CJK_GLOSSARY, key=len, reverse=True):
+        n = text.count(zh)
+        if n:
+            text, done[zh] = text.replace(zh, CJK_GLOSSARY[zh]), n
+    return text, done
 
 
 CJK_RE = re.compile("[぀-ヿ㐀-䶿一-鿿가-힯]")
@@ -236,12 +258,17 @@ def grounding(report_md: str, source_text: str) -> dict:
 # ----------------------------------------------------------------------------
 # One dataset
 # ----------------------------------------------------------------------------
-def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None) -> dict:
+MAX_USER_PROMPT = 2000
+
+
+def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None, user_prompt: str | None = None) -> dict:
     """Run both phases on datasets_dir/data_rel. Returns the open_result dict (also written to disk)."""
     run_dir = Path(run_dir)
     name = name or slug(data_rel)
     ocfg = cfg.replace(max_steps=cfg.open_max_steps)
-    spec = TaskSpec(name, P.OPEN_EDA_QUESTION, data_rel, P.OPEN_ANSWER_FORMAT, P.OPEN_EXTRA)
+    user_prompt = (user_prompt or "").strip()[:MAX_USER_PROMPT] or None
+    question = P.OPEN_EDA_QUESTION + (P.OPEN_USER_REQUEST_TASK.format(request=user_prompt) if user_prompt else "")
+    spec = TaskSpec(name, question, data_rel, P.OPEN_ANSWER_FORMAT, P.OPEN_EXTRA)
     t0 = time.perf_counter()
     res, log_path, out_dir = run_spec(ocfg, llm, spec, run_dir)
     n_fig = len(saved_figures(out_dir))
@@ -255,7 +282,7 @@ def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None) ->
               "llm_tokens": res.llm_tokens, "duration_s": res.duration_s, "agent_error": res.error}
     odir = run_dir / "open" / name
     odir.mkdir(parents=True, exist_ok=True)
-    result = {"name": name, "dataset": data_rel, "run_id": run_dir.name, "model": cfg.model,
+    result = {"name": name, "dataset": data_rel, "run_id": run_dir.name, "model": cfg.model, "user_prompt": user_prompt,
               "phase1": phase1, "phase2": None, "grounding": None, "finished_at": None,
               "log": str(log_path.relative_to(run_dir)), "outputs": str(out_dir.relative_to(run_dir))}
     if res.status == "llm_error":                              # infrastructure: nothing to write from
@@ -275,7 +302,7 @@ def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None) ->
         steps = successful_steps(log_path)
         figures = saved_figures(out_dir)
         msgs, info = build_writer_messages(cfg, Path(data_rel).name, profile, steps, res.answer,
-                                           res.answer_found, figures)
+                                           res.answer_found, figures, request=user_prompt)
         (odir / "writer_messages.json").write_text(json.dumps(msgs, ensure_ascii=False, indent=1) + "\n",
                                                    encoding="utf-8")
         phase2 = {"llm_calls": 1, "code_executed": False, "note": PHASE2_NOTE, **info,
@@ -286,6 +313,9 @@ def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None) ->
             phase2.update(status="llm_error", error=str(e))
         else:
             report_md = clean_report(out.text)
+            report_md, cjk_done = fix_cjk(report_md) if writer_guard(cfg) else (report_md, {})
+            if cjk_done:
+                (odir / "report_agent_raw.md").write_text(clean_report(out.text), encoding="utf-8", newline="\n")
             (odir / "report_agent.md").write_text(report_md, encoding="utf-8", newline="\n")
             sections = sorted({int(n) for n in SECTION_RE.findall(report_md)})
             used = (out.prompt_tokens or 0) + (out.completion_tokens or 0)
@@ -294,7 +324,7 @@ def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None) ->
                           done_reason=out.done_reason, reply_truncated=out.done_reason == "length",
                           context_full=used >= cfg.num_ctx, sections_found=sections,
                           sections_missing=[n for n in range(1, 8) if n not in sections], report_chars=len(report_md),
-                          **cjk_flag(report_md))
+                          cjk_replaced=cjk_done, **cjk_flag(report_md))
             used_steps = without_typed_answer(steps) if writer_guard(cfg) else steps
             typed = [] if writer_guard(cfg) else [json.dumps(res.answer, ensure_ascii=False, default=str)]
             source = "\n".join([profile] + typed + [s["stdout"] for s in used_steps])
