@@ -1,4 +1,4 @@
-"""app.py: upload handling and analyze_upload() end to end with a scripted LLM
+"""app.py: upload handling (save_upload + analyze_file, as the page does) end to end with a scripted LLM
 (subprocess sandbox): it must call exactly open_mode.run_open + report.build_open_report."""
 import re
 import sys
@@ -83,7 +83,8 @@ def test_analyze_upload_end_to_end(tmp_path, monkeypatch):
         REPORT,
     ])
     data = b"city,sales\nHanoi,10\nHue,20\nHanoi,30\nDa Nang,40\n"
-    out = APP.analyze_upload("my sales.csv", data, cfg, llm)
+    folder, fname = APP.save_upload("my sales.csv", data, Path(cfg.runs_dir) / "_uploads")
+    out = APP.analyze_file(folder, fname, cfg, llm)
     assert calls == ["run_open", "build_open_report"]
     assert out["error"] is None and out["html_path"].exists()
     assert "/_uploads/" in llm.path.replace("\\", "/") and llm.path.endswith("my_sales.csv")
@@ -184,3 +185,41 @@ def test_page_has_folder_preview_and_prompt_widgets():
     assert any("Xem trước dữ liệu" in e.label for e in at.expander)
     at.text_input(key="folder_path").set_value(str(ROOT / "no_such_folder")).run()
     assert any("Không tìm thấy thư mục" in e.value for e in at.error)
+
+
+def test_progress_line_and_timing_rows():
+    step = {"event": "step", "step": 3, "kind": "code",
+            "llm": {"duration_s": 12.0, "completion_tokens": 150, "eval_s": 10.0},
+            "exec": {"ok": False, "timed_out": True, "duration_s": 60.0}}
+    line = APP.progress_line(step, 95.4)
+    assert "bước 3" in line and "15.0 token/s" in line and "quá thời gian" in line and "95s" in line
+    assert "Pha 2" in APP.progress_line({"event": "phase2_start"}, 1)
+    assert APP.progress_line({"event": "exec"}, 1) is None
+    t = {"total_s": 200.0, "phase1": {"llm_calls": 5, "llm_s": 150.0, "code_s": 2.0, "prompt_tokens": 9000,
+                                      "completion_tokens": 1500, "code_timeouts": 0, "gen_tok_s": 12.5,
+                                      "prompt_tok_s": 300.0, "speed_source": "server"},
+         "phase2": {"llm_s": 45.0, "completion_tokens": 700, "gen_tok_s": 15.6}}
+    rows = APP.timing_rows(t)
+    assert [r["Giây"] for r in rows] == [150.0, 2.0, 45.0, 200.0] and rows[0]["Token/s"] == 12.5
+
+
+def test_sidebar_model_and_time_settings():
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
+    assert not at.exception
+    assert at.selectbox(key="model").value == "qwen2.5-coder:14b"
+    assert at.number_input(key="max_steps").value == 20 and at.number_input(key="time_budget_min").value == 0
+    at.selectbox(key="model").set_value("qwen3.5:9b").run()
+    assert any("không so được trực tiếp" in i.value for i in at.info)
+    at.selectbox(key="model").set_value(APP.OTHER_MODEL).run()
+    assert not at.exception and at.text_input(key="model_custom") is not None
+
+
+def test_preview_has_quick_statistics(tmp_path):
+    from data import preview
+    p = tmp_path / "s.csv"
+    p.write_text("a,b,c\n1,x,2.5\n2,y,\n1,x,2.5\n", encoding="utf-8")
+    sh = preview(p)["sheets"][0]
+    assert list(sh["stats"].index) == ["a", "c"] and sh["stats"].loc["a", "max"] == 2
+    assert sh["duplicates"] == 1 and {c["name"]: c["unique"] for c in sh["columns"]} == {"a": 2, "b": 2, "c": 1}

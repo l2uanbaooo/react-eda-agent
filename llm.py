@@ -14,6 +14,7 @@ timeouts, a stream cut before done=true, HTTP 408/425/429/5xx and Cloudflare
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import asdict, dataclass
 
@@ -43,9 +44,29 @@ class ChatResult:
     duration_s: float
     attempts: int
     done_reason: str | None
+    prompt_eval_s: float | None = None     # server-side time to read the prompt (Ollama prompt_eval_duration)
+    eval_s: float | None = None            # server-side time to generate the reply (Ollama eval_duration)
+
+    @property
+    def gen_tok_s(self) -> float | None:
+        """Generation speed measured by the server (network and prompt reading excluded)."""
+        return round(self.completion_tokens / self.eval_s, 1) if self.completion_tokens and self.eval_s else None
+
+    @property
+    def prompt_tok_s(self) -> float | None:
+        return round(self.prompt_tokens / self.prompt_eval_s, 1) if self.prompt_tokens and self.prompt_eval_s else None
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        return {**asdict(self), "gen_tok_s": self.gen_tok_s, "prompt_tok_s": self.prompt_tok_s}
+
+
+THINKING_MODEL_RE = re.compile(r"^(qwen3|deepseek-r1|qwq|magistral)", re.I)
+_THINK_TAG_RE = re.compile(r"<think>.*?</think>\s*", re.S)
+
+
+def is_thinking_model(model: str) -> bool:
+    """Qwen3 / 3.5 / 3.6 and similar models write a long 'thinking' text before answering unless told not to."""
+    return bool(THINKING_MODEL_RE.match(model.split("/")[-1]))
 
 
 class OllamaClient:
@@ -74,6 +95,10 @@ class OllamaClient:
         """`overrides` replaces sampling options for this one call (F3 re-sampling)."""
         payload = {"model": self.model, "messages": messages, "stream": True,
                    "options": {**self.options(num_predict), **(overrides or {})}, "keep_alive": self.cfg.keep_alive}
+        if is_thinking_model(self.model):
+            # The agent loop expects ONE code block or FINAL; a thinking trace would cost minutes on a T4 and
+            # may contain code blocks of its own. cfg.llm_think=True keeps it (for experiments only).
+            payload["think"] = bool(self.cfg.llm_think)
         last = ""
         attempts = self.cfg.llm_max_retries + 1
         for attempt in range(attempts):
@@ -118,11 +143,13 @@ class OllamaClient:
                 raise _Retryable(f"stream interrupted: {type(e).__name__}: {e}") from e
         if final is None:
             raise _Retryable("stream ended before done=true (connection cut?)")
-        return ChatResult(text="".join(parts), model=final.get("model", self.model),
+        ns = lambda k: round(final[k] / 1e9, 3) if final.get(k) else None  # noqa: E731 - Ollama durations are in ns
+        return ChatResult(text=_THINK_TAG_RE.sub("", "".join(parts)), model=final.get("model", self.model),
                           prompt_tokens=final.get("prompt_eval_count"),
                           completion_tokens=final.get("eval_count"),
                           duration_s=round(time.perf_counter() - t0, 3), attempts=attempt,
-                          done_reason=final.get("done_reason"))
+                          done_reason=final.get("done_reason"),
+                          prompt_eval_s=ns("prompt_eval_duration"), eval_s=ns("eval_duration"))
 
     # ---------------------------------------------------------------- health
     def health(self, warmup: bool = True) -> dict:

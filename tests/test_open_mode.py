@@ -115,6 +115,35 @@ def test_open_mode_two_phases_and_report(tmp_path):
     assert body.count("Plotly.newPlot") == 1
 
 
+def test_progress_events_and_timing_summary(tmp_path):
+    cfg = _cfg(tmp_path)
+    run_dir = tmp_path / "runs" / "t-timing"
+    OM.prepare_manifest(run_dir, cfg)
+    events = []
+    llm = ScriptedLLM(_phase1(str((DATASETS / "real" / "titanic.csv").resolve())) + [REPORT])
+    res = OM.run_open(cfg, llm, "real/titanic.csv", run_dir, on_event=events.append)
+    kinds = [e["event"] for e in events]
+    assert kinds.count("step") == 4 and "phase2_start" in kinds        # live progress: every step, then the writer
+    assert kinds.index("phase2_start") > max(i for i, k in enumerate(kinds) if k == "step")
+    t = res["timing"]
+    assert t["phase1"]["llm_calls"] == 4 and t["phase1"]["completion_tokens"] == 1600
+    assert t["phase1"]["code_s"] >= 0 and t["phase1"]["code_timeouts"] == 0
+    assert t["phase2"]["completion_tokens"] == 400 and t["total_s"] > 0
+    assert t["phase1"]["speed_source"].startswith("wall clock")                  # scripted LLM sends no server timings
+
+
+def test_time_budget_stops_phase1_without_a_report(tmp_path):
+    cfg = _cfg(tmp_path).replace(time_budget_s=1e-9, open_guard_lite=True)
+    run_dir = tmp_path / "runs" / "t-budget"
+    OM.prepare_manifest(run_dir, cfg)
+    llm = ScriptedLLM(_phase1(str((DATASETS / "real" / "titanic.csv").resolve())) + [REPORT])
+    res = OM.run_open(cfg, llm, "real/titanic.csv", run_dir)
+    assert res["phase1"]["status"] == "time_budget"
+    assert res["phase2"]["status"] == "incomplete" and res["phase2"]["llm_calls"] == 0
+    assert '"event": "time_budget"' in (run_dir / res["log"]).read_text(encoding="utf-8")
+    assert load_config(env={}).time_budget_s == 0                       # default: no limit (evaluated runs)
+
+
 def test_phase2_outage_is_reported(tmp_path):
     cfg = _cfg(tmp_path)
     run_dir = tmp_path / "runs" / "open-test"

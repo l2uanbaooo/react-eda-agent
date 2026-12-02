@@ -42,6 +42,8 @@ class Config:
     num_ctx: int = 8192
     num_predict: int = 1024
     keep_alive: str = "24h"
+    llm_think: bool = False                # Qwen3/3.5/3.6 "thinking" trace off (llm.is_thinking_model); no effect on Qwen2.5
+    time_budget_s: float = 0.0             # open mode: stop phase 1 after this many seconds (0 = no limit)
     llm_connect_timeout_s: float = 10.0
     llm_read_timeout_s: float = 120.0      # max silence between streamed chunks
     llm_max_retries: int = 4               # retries after the first attempt

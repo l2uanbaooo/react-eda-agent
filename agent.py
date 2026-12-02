@@ -60,8 +60,9 @@ def parse_action(text: str) -> Action:
 
 
 class JsonlLogger:
-    def __init__(self, path: str | Path | None, **base):
+    def __init__(self, path: str | Path | None, on_event=None, **base):
         self.base = base
+        self.on_event = on_event          # optional callback(record) for live progress (the app); never breaks a run
         self.path = Path(path) if path else None
         self._f = None
         if self.path:
@@ -69,10 +70,15 @@ class JsonlLogger:
             self._f = open(self.path, "a", encoding="utf-8", newline="\n")
 
     def log(self, event: str, **fields) -> None:
-        if self._f is None:
-            return
         rec = {"ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
                **self.base, "event": event, **fields}
+        if self.on_event is not None:
+            try:
+                self.on_event(rec)
+            except Exception:  # noqa: BLE001 - a UI callback must never stop the analysis
+                pass
+        if self._f is None:
+            return
         self._f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
         self._f.flush()
 
@@ -173,6 +179,10 @@ class ReActAgent:
         last_ok_code, status, checked = None, P.answer_status(False, None), False
         repeats_in_row = 0
         for i in range(1, cfg.max_steps + 1):
+            if cfg.time_budget_s and time.perf_counter() - t0 > cfg.time_budget_s:
+                res.status = "time_budget"                        # open mode: user's total time limit reached
+                self.log.log("time_budget", step=i, budget_s=cfg.time_budget_s)
+                break
             res.steps = i
             msgs = self._messages(system, task, steps)
             try:
@@ -204,6 +214,7 @@ class ReActAgent:
             rec = {"step": i, "kind": act.kind, "thought": act.thought[:2000], "code": act.code,
                    "llm": {"duration_s": out.duration_s, "attempts": out.attempts,
                            "prompt_tokens": out.prompt_tokens, "completion_tokens": out.completion_tokens,
+                           "prompt_eval_s": getattr(out, "prompt_eval_s", None), "eval_s": getattr(out, "eval_s", None),
                            "prompt_chars": sum(len(m["content"]) for m in msgs)}}
             if act.kind == "final":
                 if cfg.open_guard_v2:  # open_guard_v2: only a chart threshold; gives up after N refusals (no deadlock)
@@ -340,14 +351,14 @@ def spec_from_task(task: dict) -> TaskSpec:
     return TaskSpec(task["id"], task["question"], task["file"], task["answer_format"], " ".join(extra))
 
 
-def run_spec(cfg, llm, spec: TaskSpec, run_dir: str | Path) -> tuple[AgentResult, Path, Path]:
+def run_spec(cfg, llm, spec: TaskSpec, run_dir: str | Path, on_event=None) -> tuple[AgentResult, Path, Path]:
     """Fresh sandbox per task. Returns (result, log path, output dir with figures)."""
     run_dir = Path(run_dir)
     out_dir = run_dir / "outputs" / spec.task_id
     log_path = run_dir / "logs" / f"{spec.task_id}.jsonl"
     data_dir = Path(cfg.datasets_dir)
     profile = profile_file(data_dir / spec.data_rel, max_chars=cfg.profile_max_chars) if cfg.profiling else None
-    logger = JsonlLogger(log_path, run_id=run_dir.name, task_id=spec.task_id,
+    logger = JsonlLogger(log_path, on_event=on_event, run_id=run_dir.name, task_id=spec.task_id,
                          config_hash=cfg.config_hash(), experiment_hash=cfg.experiment_hash(),
                          sandbox=cfg.sandbox_mode, model=cfg.model)
     try:

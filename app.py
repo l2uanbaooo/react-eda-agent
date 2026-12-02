@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import sys
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -38,6 +39,10 @@ DEMO_OVERRIDES = {"open_guard_lite": True, "open_guard": False, "error_hint_v2":
 DEMO_WARNING = ("Báo cáo do model 14B viết; khoảng 16% khẳng định có thể sai, "
                 "hãy kiểm tra số liệu trước khi dùng.")
 SKIP_DIRS = {"__pycache__", "node_modules", ".git", ".venv", "venv"}
+# Models offered in the sidebar. The first is the model of every evaluated run; the others must be pulled on the
+# Kaggle server first (kaggle/ollama_kaggle.ipynb, AGENT_MODEL). Qwen3.x run with "thinking" off (llm.py).
+MODEL_CHOICES = ["qwen2.5-coder:14b", "qwen3.5:9b", "qwen3.6:35b-a3b", "qwen3.6:27b"]
+OTHER_MODEL = "(nhập tên khác)"
 
 
 class UploadError(ValueError):
@@ -102,14 +107,14 @@ def list_data_files(folder: str | Path) -> tuple[Path, list[dict]]:
     return root, files
 
 
-def analyze_file(folder: Path, rel: str, cfg, llm, user_prompt: str | None = None) -> dict:
+def analyze_file(folder: Path, rel: str, cfg, llm, user_prompt: str | None = None, on_event=None) -> dict:
     """One data file (relative to `folder`, which the sandbox mounts read-only as /data) -> open mode -> HTML report."""
     cfg = cfg.replace(**DEMO_OVERRIDES)
     runs = Path(cfg.runs_dir)
     ucfg = cfg.replace(datasets_dir=str(folder))
     run_dir = runs / f"app-{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
     open_mode.prepare_manifest(run_dir, ucfg)
-    res = open_mode.run_open(ucfg, llm, rel, run_dir, user_prompt=user_prompt)
+    res = open_mode.run_open(ucfg, llm, rel, run_dir, user_prompt=user_prompt, on_event=on_event)
     out = {"result": res, "file": rel, "html_path": None, "report_md_path": None, "error": None}
     p2 = res.get("phase2") or {}
     if p2.get("status") in ("ok", "incomplete"):          # "incomplete" (open_guard): a notice, not a report
@@ -121,14 +126,45 @@ def analyze_file(folder: Path, rel: str, cfg, llm, user_prompt: str | None = Non
     return out
 
 
-def analyze_upload(name: str, data: bytes, cfg=None, llm=None, user_prompt: str | None = None) -> dict:
-    """Upload -> open mode (phase 1 EDA + phase 2 one writer call) -> HTML report."""
-    cfg = cfg or load_config()
-    if llm is None:
-        from llm import OllamaClient
-        llm = OllamaClient(cfg)
-    folder, fname = save_upload(name, data, Path(cfg.runs_dir) / "_uploads")
-    return analyze_file(folder, fname, cfg, llm, user_prompt)
+def progress_line(rec: dict, elapsed_s: float) -> str | None:
+    """One line of live progress for a log record (None = nothing to show)."""
+    el = f"Đã chạy {elapsed_s:.0f}s"
+    ev = rec.get("event")
+    if ev == "phase2_start":
+        return f"Pha 2: đang viết báo cáo (một lượt gọi LLM). {el}"
+    if ev == "time_budget":
+        return f"Hết thời gian cho phép: dừng pha 1. {el}"
+    if ev != "step" or not rec.get("llm"):
+        return None
+    x = rec["llm"]
+    tok = x.get("completion_tokens") or 0
+    sec = x.get("eval_s") or x.get("duration_s") or 0
+    speed = f", {tok / sec:.1f} token/s" if tok and sec else ""
+    ex = rec.get("exec") or {}
+    what = {"code": "chạy code", "final": "kết thúc phân tích", "invalid": "trả lời sai định dạng"}.get(
+        rec.get("kind"), str(rec.get("kind")))
+    if rec.get("final_refused"):
+        what = "FINAL bị từ chối (chưa đủ biểu đồ)"
+    elif ex.get("ok") is False:
+        what = "chạy code: lỗi" + (" (quá thời gian)" if ex.get("timed_out") else "")
+    code_s = f", code {ex['duration_s']:.1f}s" if ex.get("duration_s") is not None else ""
+    return f"Pha 1, bước {rec.get('step')}: {what}. LLM {x.get('duration_s') or 0:.1f}s, {tok} token{speed}{code_s}. {el}"
+
+
+def timing_rows(t: dict) -> list[dict]:
+    """The timing table shown after a run (result['timing'] from open_mode.timing_summary)."""
+    a, b = t.get("phase1") or {}, t.get("phase2") or {}
+    return [
+        {"Phần": "Pha 1: LLM", "Giây": a.get("llm_s"), "Token sinh": a.get("completion_tokens"),
+         "Token/s": a.get("gen_tok_s"), "Ghi chú": f"{a.get('llm_calls', 0)} lượt gọi; đọc prompt "
+                                                   f"{a.get('prompt_tokens', 0)} token ({a.get('prompt_tok_s') or '-'} token/s)"},
+        {"Phần": "Pha 1: chạy code", "Giây": a.get("code_s"), "Token sinh": None, "Token/s": None,
+         "Ghi chú": f"{a.get('code_timeouts', 0)} bước quá thời gian"},
+        {"Phần": "Pha 2: viết báo cáo", "Giây": b.get("llm_s"), "Token sinh": b.get("completion_tokens"),
+         "Token/s": b.get("gen_tok_s"), "Ghi chú": "một lượt gọi LLM"},
+        {"Phần": "Tổng", "Giây": t.get("total_s"), "Token sinh": None, "Token/s": None,
+         "Ghi chú": f"tốc độ đo bởi: {a.get('speed_source', '-')}"},
+    ]
 
 
 # ----------------------------------------------------------------------------
@@ -152,10 +188,19 @@ def show_preview(st, pv: dict) -> None:
                 notes.append("đã bỏ qua các dòng sai số cột")
             if src.get("sep"):
                 notes.append(f"phân cách {src['sep']!r}, thập phân {src['decimal']!r}, mã hóa {src['encoding']}")
+            if s.get("duplicates"):
+                notes.append(f"{s['duplicates']} dòng trùng")
             st.caption(f"{s['shape'][0]} dòng x {s['shape'][1]} cột" + ("; " + "; ".join(notes) if notes else ""))
-            st.dataframe(s["head"], use_container_width=True)
-            st.dataframe([{"Cột": c["name"], "Kiểu": c["dtype"], "Thiếu": c["missing"], "Ví dụ": c["example"]}
-                          for c in s["columns"]], use_container_width=True, hide_index=True)
+            t_rows, t_cols, t_stats = st.tabs(["Dòng đầu", "Cột", "Thống kê cột số"])
+            t_rows.dataframe(s["head"], use_container_width=True)
+            n = max(s["shape"][0], 1)
+            t_cols.dataframe([{"Cột": c["name"], "Kiểu": c["dtype"], "Thiếu": c["missing"],
+                               "% thiếu": round(100 * c["missing"] / n, 1), "Số giá trị khác nhau": c.get("unique"),
+                               "Ví dụ": c["example"]} for c in s["columns"]], use_container_width=True, hide_index=True)
+            if s.get("stats") is not None:
+                t_stats.dataframe(s["stats"], use_container_width=True)
+            else:
+                t_stats.caption("Không có cột số.")
 
 
 def show_result(st, components, out: dict, key: str) -> None:
@@ -169,8 +214,13 @@ def show_result(st, components, out: dict, key: str) -> None:
     c3.metric("Con số không có nguồn (chỉ số thô)", f"{g.get('ungrounded', '-')}/{g.get('numbers', '-')}")
     if p2.get("status") == "incomplete":
         why = {"retry_exhausted": f"agent gặp {p1['n_exec_errors']} lỗi code liên tiếp và hết số lần tự sửa",
-               "max_steps": f"agent chưa kết thúc sau {p1['max_steps']} bước"}.get(p1["status"], f"trạng thái {p1['status']}")
+               "max_steps": f"agent chưa kết thúc sau {p1['max_steps']} bước",
+               "time_budget": "đã hết giới hạn thời gian đặt ở thanh bên"}.get(p1["status"], f"trạng thái {p1['status']}")
         st.warning(f"Phân tích chưa hoàn tất ({why}); không có báo cáo 7 mục. Có thể thử lại hoặc dùng một tệp khác.")
+    t = res.get("timing")
+    if t:
+        with st.expander(f"Thời gian và tốc độ: tổng {t['total_s']:.0f}s", expanded=False):
+            st.dataframe(timing_rows(t), use_container_width=True, hide_index=True)
     if p1.get("guard_gave_up"):
         st.warning("Không đạt ngưỡng biểu đồ: agent không tạo đủ biểu đồ sau các lần nhắc, nên báo cáo có thể không có biểu đồ.")
     if p2.get("cjk_flag"):
@@ -218,9 +268,23 @@ def main() -> None:
             if "localhost" in url or "127.0.0.1" in url:
                 st.info("Đang dùng Ollama trên máy này. Nếu Ollama chạy trên Kaggle, hãy dán URL tunnel vào ô trên.")
         st.subheader("Cấu hình")
-        st.write(f"Model: `{cfg.model}`  \nSandbox: `{cfg.sandbox_mode}`  \nTối đa {cfg.open_max_steps} bước  \n"
-                 "Chế độ: `open_guard_lite` (người viết báo cáo chỉ dùng output đã chạy; "
-                 "phân tích chưa xong thì không viết báo cáo)")
+        choices = MODEL_CHOICES if cfg.model in MODEL_CHOICES else [cfg.model] + MODEL_CHOICES
+        model = st.selectbox("Model", choices + [OTHER_MODEL], key="model",
+                             help="qwen2.5-coder:14b là model của mọi kết quả đánh giá. Model khác phải được pull trên "
+                                  "Kaggle trước (AGENT_MODEL trong notebook). Qwen3.x tự chạy với thinking tắt.")
+        if model == OTHER_MODEL:
+            model = st.text_input("Tên model trong Ollama", key="model_custom").strip() or cfg.model
+        max_steps = st.number_input("Số bước tối đa (pha 1)", 3, 40, int(cfg.open_max_steps), key="max_steps")
+        step_timeout = st.number_input("Timeout mỗi lần chạy code (giây)", 5, 600, int(cfg.step_timeout_s),
+                                       key="step_timeout", help="Code chạy lâu hơn bị dừng; agent nhận lỗi và tự sửa.")
+        budget_min = st.number_input("Giới hạn thời gian pha 1 (phút, 0 = không giới hạn)", 0, 120, 0,
+                                     key="time_budget_min", help="Hết giờ thì dừng phân tích; báo cáo không được viết.")
+        cfg = cfg.replace(model=model, open_max_steps=int(max_steps), step_timeout_s=float(step_timeout),
+                          time_budget_s=float(budget_min) * 60)
+        if model != MODEL_CHOICES[0]:
+            st.info("Model khác model đã đánh giá: kết quả không so được trực tiếp với các số đo trong luận văn.")
+        st.caption(f"Sandbox: `{cfg.sandbox_mode}`. Chế độ `open_guard_lite`: người viết báo cáo chỉ dùng output đã "
+                   "chạy; phân tích chưa xong thì không viết báo cáo.")
         if st.button("Kiểm tra kết nối LLM", disabled=url is None):
             h = OllamaClient(cfg).health(warmup=False)
             if h.get("ok"):
@@ -273,8 +337,18 @@ def main() -> None:
         results = []
         bar = st.progress(0.0)
         for i, (root, rel) in enumerate(jobs):
-            with st.spinner(f"Agent đang phân tích {rel} ({i + 1}/{len(jobs)}), vài phút..."):
-                results.append(analyze_file(root, rel, cfg, llm, prompt))
+            with st.status(f"Đang phân tích {rel} ({i + 1}/{len(jobs)}) với {cfg.model}...", expanded=True) as box:
+                line, t_start = st.empty(), time.perf_counter()
+
+                def on_event(rec, line=line, t_start=t_start):
+                    text = progress_line(rec, time.perf_counter() - t_start)
+                    if text:
+                        line.write(text)
+                out = analyze_file(root, rel, cfg, llm, prompt, on_event=on_event)
+                total = (out["result"].get("timing") or {}).get("total_s") or time.perf_counter() - t_start
+                box.update(label=f"{rel}: {out['result']['phase1']['status']}, {total:.0f}s",
+                           state="error" if out["error"] else "complete", expanded=False)
+            results.append(out)
             bar.progress((i + 1) / len(jobs))
         st.session_state["results"] = results             # survives the reruns caused by the download buttons
     results = st.session_state.get("results") or []

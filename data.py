@@ -407,6 +407,13 @@ def profile_file(path: str | Path, sheet: str | int | None = None, max_chars: in
 # ----------------------------------------------------------------------------
 # Preview for the UI (before any analysis)
 # ----------------------------------------------------------------------------
+def _dup_count(df) -> int | None:
+    try:
+        return int(df.duplicated().sum())
+    except TypeError:                                          # unhashable cells
+        return None
+
+
 def preview(path: str | Path, max_rows: int = 8, max_sheets: int = 12) -> dict:
     """What the user sees before analysing a file: per sheet the shape, the columns (dtype, missing, example)
     and the first rows. Never raises for a bad sheet (the error is shown for that sheet); raises DataLoadError
@@ -431,8 +438,15 @@ def preview(path: str | Path, max_rows: int = 8, max_sheets: int = 12) -> dict:
         for c in df.columns:
             s = df[c]
             ex = s.dropna()
+            try:
+                nunique = int(s.nunique())
+            except TypeError:                                  # unhashable cells (lists/dicts from json)
+                nunique = None
             cols.append({"name": str(c), "dtype": str(s.dtype), "missing": int(s.isna().sum()),
-                         "example": _fmt(ex.iloc[0]) if len(ex) else ""})
-        sheets.append({"name": name, "error": None, "shape": df.shape, "columns": cols,
+                         "unique": nunique, "example": _fmt(ex.iloc[0]) if len(ex) else ""})
+        num = df.select_dtypes("number")
+        stats = num.describe().T.round(3) if num.shape[1] else None
+        sheets.append({"name": name, "error": None, "shape": df.shape, "columns": cols, "stats": stats,
+                       "duplicates": _dup_count(df),
                        "head": df.head(max_rows).astype(str), "source": df.attrs.get("source", {})})
     return {"file": path.name, "format": fmt, "size_bytes": path.stat().st_size, "sheets": sheets}

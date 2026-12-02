@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from config import load_config
-from llm import LLMError, LLMUnavailable, OllamaClient
+from llm import ChatResult, LLMError, LLMUnavailable, OllamaClient, is_thinking_model
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "kaggle"))
@@ -82,7 +82,9 @@ class FakeOllama:
                     self.wfile.flush()
                 if kind == "ok":
                     self.wfile.write(json.dumps({"done": True, "model": MODEL, "eval_count": len(words),
-                                                 "prompt_eval_count": 7, "done_reason": "stop"}).encode() + b"\n")
+                                                 "prompt_eval_count": 7, "done_reason": "stop",
+                                                 "prompt_eval_duration": 700_000_000,       # ns, as Ollama sends
+                                                 "eval_duration": 1_000_000_000}).encode() + b"\n")
                 # kind == "cut": no final done line, connection closes
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -112,6 +114,25 @@ def test_stream_assembled_and_payload(fake):
     body = fake.bodies[0]
     assert body["stream"] is True and body["model"] == MODEL and body["keep_alive"] == "24h"
     assert body["options"] == {"temperature": 0.1, "seed": 42, "num_ctx": 8192, "num_predict": 1024}
+
+
+def test_server_timings_give_token_speed(fake):
+    res = _client(fake.url).chat([{"role": "user", "content": "hi"}])
+    assert res.eval_s == 1.0 and res.prompt_eval_s == 0.7
+    assert res.gen_tok_s == 2.0 and res.prompt_tok_s == 10.0          # 2 tokens / 1 s; 7 tokens / 0.7 s
+    d = res.to_dict()
+    assert d["gen_tok_s"] == 2.0 and d["eval_s"] == 1.0
+    assert ChatResult("x", "m", None, None, 0.1, 1, "stop").gen_tok_s is None   # old servers: no durations
+
+
+def test_thinking_is_off_for_qwen3_models_only(fake):
+    fake.script = [("ok", "<think>long reasoning</think> FINAL: ok"), ("ok", "hi")]
+    res = _client(fake.url, model="qwen3.5:9b").chat([{"role": "user", "content": "hi"}])
+    assert fake.bodies[0]["think"] is False and res.text == "FINAL: ok"       # stray think tags are removed
+    _client(fake.url).chat([{"role": "user", "content": "hi"}])
+    assert "think" not in fake.bodies[1]                                      # qwen2.5-coder: payload unchanged
+    assert is_thinking_model("qwen3.6:35b-a3b") and is_thinking_model("hf.co/x/Qwen3-8B")
+    assert not is_thinking_model("qwen2.5-coder:14b")
 
 
 def test_overrides_apply_to_one_call_only(fake):

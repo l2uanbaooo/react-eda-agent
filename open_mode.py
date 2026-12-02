@@ -261,7 +261,39 @@ def grounding(report_md: str, source_text: str) -> dict:
 MAX_USER_PROMPT = 2000
 
 
-def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None, user_prompt: str | None = None) -> dict:
+def timing_summary(log_path: Path, phase2: dict | None, total_s: float) -> dict:
+    """Where the time went: LLM vs code, tokens and speed (server-measured when Ollama reports it)."""
+    calls = llm_s = gen_s = prompt_s = code_s = 0.0
+    ptok = ctok = timeouts = 0
+    for line in Path(log_path).read_text(encoding="utf-8").splitlines():
+        e = json.loads(line)
+        if e.get("event") != "step" or not e.get("llm"):
+            continue
+        x = e["llm"]
+        calls += 1
+        llm_s += x.get("duration_s") or 0
+        gen_s += x.get("eval_s") or 0
+        prompt_s += x.get("prompt_eval_s") or 0
+        ptok += x.get("prompt_tokens") or 0
+        ctok += x.get("completion_tokens") or 0
+        ex = e.get("exec") or {}
+        code_s += ex.get("duration_s") or 0
+        timeouts += bool(ex.get("timed_out"))
+    p2 = phase2 or {}
+    p2_s = p2.get("duration_s") or 0
+    p2_tok = p2.get("completion_tokens") or 0
+    rate = lambda tok, sec: round(tok / sec, 1) if tok and sec else None  # noqa: E731
+    return {"total_s": total_s,
+            "phase1": {"llm_calls": int(calls), "llm_s": round(llm_s, 1), "code_s": round(code_s, 1),
+                       "prompt_tokens": ptok, "completion_tokens": ctok, "code_timeouts": timeouts,
+                       "gen_tok_s": rate(ctok, gen_s) or rate(ctok, llm_s), "prompt_tok_s": rate(ptok, prompt_s),
+                       "speed_source": "server" if gen_s else "wall clock (incl. network and prompt reading)"},
+            "phase2": {"llm_s": round(p2_s, 1), "completion_tokens": p2_tok,
+                       "gen_tok_s": rate(p2_tok, p2.get("eval_s")) or rate(p2_tok, p2_s)}}
+
+
+def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None, user_prompt: str | None = None,
+             on_event=None) -> dict:
     """Run both phases on datasets_dir/data_rel. Returns the open_result dict (also written to disk)."""
     run_dir = Path(run_dir)
     name = name or slug(data_rel)
@@ -270,7 +302,7 @@ def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None, us
     question = P.OPEN_EDA_QUESTION + (P.OPEN_USER_REQUEST_TASK.format(request=user_prompt) if user_prompt else "")
     spec = TaskSpec(name, question, data_rel, P.OPEN_ANSWER_FORMAT, P.OPEN_EXTRA)
     t0 = time.perf_counter()
-    res, log_path, out_dir = run_spec(ocfg, llm, spec, run_dir)
+    res, log_path, out_dir = run_spec(ocfg, llm, spec, run_dir, on_event=on_event)
     n_fig = len(saved_figures(out_dir))
     phase1 = {"status": res.status, "steps": res.steps, "max_steps": ocfg.max_steps, "n_exec": res.n_exec,
               "n_exec_ok": res.n_exec - res.n_exec_errors, "n_exec_errors": res.n_exec_errors,
@@ -307,6 +339,8 @@ def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None, us
                                                    encoding="utf-8")
         phase2 = {"llm_calls": 1, "code_executed": False, "note": PHASE2_NOTE, **info,
                   "num_predict": cfg.writer_num_predict, "num_ctx": cfg.num_ctx}
+        if on_event:
+            on_event({"event": "phase2_start", "prompt_chars": info["prompt_chars"]})
         try:
             out = llm.chat(msgs, num_predict=cfg.writer_num_predict)
         except LLMError as e:
@@ -320,6 +354,7 @@ def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None, us
             sections = sorted({int(n) for n in SECTION_RE.findall(report_md)})
             used = (out.prompt_tokens or 0) + (out.completion_tokens or 0)
             phase2.update(status="ok", duration_s=out.duration_s, attempts=out.attempts,
+                          eval_s=getattr(out, "eval_s", None), prompt_eval_s=getattr(out, "prompt_eval_s", None),
                           prompt_tokens=out.prompt_tokens, completion_tokens=out.completion_tokens,
                           done_reason=out.done_reason, reply_truncated=out.done_reason == "length",
                           context_full=used >= cfg.num_ctx, sections_found=sections,
@@ -334,6 +369,7 @@ def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None, us
             f.write(json.dumps({"ts": _now(), "event": "phase2", **{k: v for k, v in phase2.items()}},
                                ensure_ascii=False, default=str) + "\n")
     result["total_duration_s"] = round(time.perf_counter() - t0, 1)
+    result["timing"] = timing_summary(log_path, result.get("phase2"), result["total_duration_s"])
     result["finished_at"] = _now()
     (odir / "open_result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2, default=str) + "\n",
                                            encoding="utf-8")
