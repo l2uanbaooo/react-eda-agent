@@ -1,0 +1,550 @@
+{
+  "agent_runs": [
+    "abl-full-v1",
+    "abl-full-s43",
+    "abl-full-s44"
+  ],
+  "chatgpt_models": [
+    "gpt-6-thinking"
+  ],
+  "run_dates": [
+    "2026-11-21"
+  ],
+  "main": [
+    {
+      "chatgpt": {
+        "task_id": "G1_02",
+        "group": "G1",
+        "checker": "composite",
+        "chatgpt_model": "gpt-6-thinking",
+        "run_date": "2026-11-21",
+        "n_visible_errors": null,
+        "transcript": "G1_02.md",
+        "notes": "From ChatGPT data export (2026-11-24). memory_scope=global_enabled. Export has no code cells, so n_visible_errors left blank.",
+        "status": "PASS",
+        "reason": "2/2 fields correct",
+        "answer": {
+          "sheet": "employees",
+          "n_employees": 300
+        }
+      },
+      "agent": {
+        "auto_passes": 3,
+        "runs": 3,
+        "failed_exec_mean": 0.0,
+        "compare_passes": 3,
+        "compare_status": "SCORED"
+      }
+    },
+    {
+      "chatgpt": {
+        "task_id": "G1_05",
+        "group": "G1",
+        "checker": "dict_number",
+        "chatgpt_model": "gpt-6-thinking",
+        "run_date": "2026-11-21",
+        "n_visible_errors": null,
+        "transcript": "G1_05.md",
+        "notes": "From ChatGPT data export (2026-11-24). memory_scope=global_enabled. Export has no code cells, so n_visible_errors left blank.",
+        "status": "PASS",
+        "reason": "2/2 values within tolerance",
+        "answer": {
+          "n_stores": 20,
+          "n_categories": 6
+        }
+      },
+      "agent": {
+        "auto_passes": 3,
+        "runs": 3,
+        "failed_exec_mean": 0.0,
+        "compare_passes": 3,
+        "compare_status": "SCORED"
+      }
+    },
+    {
+      "chatgpt": {
+        "task_id": "G2_01",
+        "group": "G2",
+        "checker": "number",
+        "chatgpt_model": "gpt-6-thinking",
+        "run_date": "2026-11-21",
+        "n_visible_errors": null,
+        "transcript": "G2_01.md",
+        "notes": "From ChatGPT data export (2026-11-24). memory_scope=global_enabled. Export has no code cells, so n_visible_errors left blank.",
+        "status": "PASS",
+        "reason": "answer=1107048.97 expected=1107048.97 tol_abs=1e-09 tol_rel=0.0005",
+        "answer": 1107048.97
+      },
+      "agent": {
+        "auto_passes": 3,
+        "runs": 3,
+        "failed_exec_mean": 0.0,
+        "compare_passes": 3,
+        "compare_status": "SCORED"
+      }
+    },
+    {
+      "chatgpt": {
+        "task_id": "G2_03",
+        "group": "G2",
+        "checker": "number",
+        "chatgpt_model": "gpt-6-thinking",
+        "run_date": "2026-11-21",
+        "n_visible_errors": null,
+        "transcript": "G2_03.md",
+        "notes": "From ChatGPT data export (2026-11-24). memory_scope=global_enabled. Export has no code cells, so n_visible_errors left blank.",
+        "status": "PASS",
+        "reason": "answer=68.2 expected=68.2 tol_abs=0.05 tol_rel=0.0",
+        "answer": 68.2
+      },
+      "agent": {
+        "auto_passes": 3,
+        "runs": 3,
+        "failed_exec_mean": 0.0,
+        "compare_passes": 3,
+        "compare_status": "SCORED"
+      }
+    },
+    {
+      "chatgpt": {
+        "task_id": "G3_02",
+        "group": "G3",
+        "checker": "causal",
+        "chatgpt_model": "gpt-6-thinking",
+        "run_date": "2026-11-21",
+        "n_visible_errors": null,
+        "transcript": "G3_02.md",
+        "notes": "From ChatGPT data export (2026-11-24). memory_scope=global_enabled. Export has no code cells, so n_visible_errors left blank.",
+        "status": "PASS",
+        "reason": "3/3 fields correct",
+        "answer": {
+          "correlation": 0.684,
+          "is_causal": false,
+          "confounder": "temp_c"
+        }
+      },
+      "agent": {
+        "auto_passes": 3,
+        "runs": 3,
+        "failed_exec_mean": 0.33,
+        "compare_passes": 3,
+        "compare_status": "SCORED"
+      }
+    },
+    {
+      "chatgpt": {
+        "task_id": "G3_05",
+        "group": "G3",
+        "checker": "number",
+        "chatgpt_model": "gpt-6-thinking",
+        "run_date": "2026-11-21",
+        "n_visible_errors": null,
+        "transcript": "G3_05.md",
+        "notes": "From ChatGPT data export (2026-11-24). memory_scope=global_enabled. Export has no code cells, so n_visible_errors left blank.",
+        "status": "PASS",
+        "reason": "answer=0.137 expected=0.136925 tol_abs=0.005 tol_rel=0.0",
+        "answer": 0.137
+      },
+      "agent": {
+        "auto_passes": 3,
+        "runs": 3,
+        "failed_exec_mean": 0.0,
+        "compare_passes": 3,
+        "compare_status": "SCORED"
+      }
+    },
+    {
+      "chatgpt": {
+        "task_id": "G4_01",
+        "group": "G4",
+        "checker": "integer",
+        "chatgpt_model": "gpt-6-thinking",
+        "run_date": "2026-11-21",
+        "n_visible_errors": null,
+        "transcript": "G4_01.md",
+        "notes": "From ChatGPT data export (2026-11-24). memory_scope=global_enabled. Export has no code cells, so n_visible_errors left blank.",
+        "status": "PASS",
+        "reason": "answer=25 expected=25",
+        "answer": 25
+      },
+      "agent": {
+        "auto_passes": 3,
+        "runs": 3,
+        "failed_exec_mean": 0.0,
+        "compare_passes": 3,
+        "compare_status": "SCORED"
+      }
+    },
+    {
+      "chatgpt": {
+        "task_id": "G4_02",
+        "group": "G4",
+        "checker": "dict_number",
+        "chatgpt_model": "gpt-6-thinking",
+        "run_date": "2026-11-21",
+        "n_visible_errors": null,
+        "transcript": "G4_02.md",
+        "notes": "From ChatGPT data export (2026-11-24). memory_scope=global_enabled. Export has no code cells, so n_visible_errors left blank.",
+        "status": "PASS",
+        "reason": "2/2 values within tolerance",
+        "answer": {
+          "missing": 12,
+          "invalid": 16
+        }
+      },
+      "agent": {
+        "auto_passes": 1,
+        "runs": 3,
+        "failed_exec_mean": 0.33,
+        "compare_passes": 1,
+        "compare_status": "SCORED"
+      }
+    },
+    {
+      "chatgpt": {
+        "task_id": "G5_01",
+        "group": "G5",
+        "checker": "plot",
+        "chatgpt_model": "gpt-6-thinking",
+        "run_date": "2026-11-21",
+        "n_visible_errors": null,
+        "transcript": "G5_01.md",
+        "notes": "From ChatGPT data export (2026-11-24). memory_scope=global_enabled. Export has no code cells, so n_visible_errors left blank. Checklist scored from the saved Plotly HTML (eval/chatgpt_screens) and the in-chat chart data, values verified against sales.csv/sensors.tsv.",
+        "status": "PASS",
+        "reason": "checklist c1/c2/c3/c5 all 1"
+      },
+      "agent": {
+        "auto_passes": 3,
+        "runs": 3,
+        "failed_exec_mean": 1.0,
+        "checklist": [
+          {
+            "run_id": "abl-full-v1",
+            "checklist": "PASS",
+            "auto": "PASS"
+          },
+          {
+            "run_id": "abl-full-s43",
+            "checklist": "PASS",
+            "auto": "PASS"
+          },
+          {
+            "run_id": "abl-full-s44",
+            "checklist": "PASS",
+            "auto": "PASS"
+          }
+        ],
+        "compare_passes": 3,
+        "compare_status": "SCORED",
+        "auto_checklist_agreement": 3
+      }
+    },
+    {
+      "chatgpt": {
+        "task_id": "G5_03",
+        "group": "G5",
+        "checker": "plot",
+        "chatgpt_model": "gpt-6-thinking",
+        "run_date": "2026-11-21",
+        "n_visible_errors": null,
+        "transcript": "G5_03.md",
+        "notes": "From ChatGPT data export (2026-11-24). memory_scope=global_enabled. Export has no code cells, so n_visible_errors left blank. Checklist scored from the saved Plotly HTML (eval/chatgpt_screens) and the in-chat chart data, values verified against sales.csv/sensors.tsv.",
+        "status": "PASS",
+        "reason": "checklist c1/c2/c3/c4/c5 all 1"
+      },
+      "agent": {
+        "auto_passes": 3,
+        "runs": 3,
+        "failed_exec_mean": 0.0,
+        "checklist": [
+          {
+            "run_id": "abl-full-v1",
+            "checklist": "PASS",
+            "auto": "PASS"
+          },
+          {
+            "run_id": "abl-full-s43",
+            "checklist": "PASS",
+            "auto": "PASS"
+          },
+          {
+            "run_id": "abl-full-s44",
+            "checklist": "PASS",
+            "auto": "PASS"
+          }
+        ],
+        "compare_passes": 3,
+        "compare_status": "SCORED",
+        "auto_checklist_agreement": 3
+      }
+    },
+    {
+      "chatgpt": {
+        "task_id": "G6_01",
+        "group": "G6",
+        "checker": "composite",
+        "chatgpt_model": "gpt-6-thinking",
+        "run_date": "2026-11-21",
+        "n_visible_errors": null,
+        "transcript": "G6_01.md",
+        "notes": "From ChatGPT data export (2026-11-24). memory_scope=global_enabled. Export has no code cells, so n_visible_errors left blank.",
+        "status": "PASS",
+        "reason": "2/2 fields correct",
+        "answer": {
+          "best_month": "2024-12",
+          "yoy_growth_pct": 11.16
+        }
+      },
+      "agent": {
+        "auto_passes": 3,
+        "runs": 3,
+        "failed_exec_mean": 0.33,
+        "compare_passes": 3,
+        "compare_status": "SCORED"
+      }
+    },
+    {
+      "chatgpt": {
+        "task_id": "G6_05",
+        "group": "G6",
+        "checker": "composite",
+        "chatgpt_model": "gpt-6-thinking",
+        "run_date": "2026-11-21",
+        "n_visible_errors": null,
+        "transcript": "G6_05.md",
+        "notes": "From ChatGPT data export (2026-11-24). memory_scope=global_enabled. Export has no code cells, so n_visible_errors left blank.",
+        "status": "PASS",
+        "reason": "2/2 fields correct",
+        "answer": {
+          "by_sex": {
+            "female": 74.2,
+            "male": 18.89
+          },
+          "by_pclass": {
+            "1": 62.96,
+            "2": 47.28,
+            "3": 24.24
+          }
+        }
+      },
+      "agent": {
+        "auto_passes": 3,
+        "runs": 3,
+        "failed_exec_mean": 0.0,
+        "compare_passes": 3,
+        "compare_status": "SCORED"
+      }
+    }
+  ],
+  "main_totals": {
+    "complete": true,
+    "chatgpt": {
+      "k": 12,
+      "n": 12,
+      "rate": 1.0,
+      "ci95": [
+        0.7575,
+        1.0
+      ],
+      "small_sample": true
+    },
+    "agent_task_runs": {
+      "k": 34,
+      "n": 36,
+      "rate": 0.9444,
+      "ci95": [
+        0.8186,
+        0.9846
+      ],
+      "small_sample": false
+    },
+    "agent_auto_K1_on_subset": {
+      "k": 34,
+      "n": 36,
+      "rate": 0.9444,
+      "ci95": [
+        0.8186,
+        0.9846
+      ],
+      "small_sample": false
+    },
+    "not_run_or_not_scored": []
+  },
+  "main_by_group": {
+    "G1": {
+      "chatgpt_pass": 2,
+      "chatgpt_n": 2,
+      "agent_pass": 6,
+      "agent_n": 6
+    },
+    "G2": {
+      "chatgpt_pass": 2,
+      "chatgpt_n": 2,
+      "agent_pass": 6,
+      "agent_n": 6
+    },
+    "G3": {
+      "chatgpt_pass": 2,
+      "chatgpt_n": 2,
+      "agent_pass": 6,
+      "agent_n": 6
+    },
+    "G4": {
+      "chatgpt_pass": 2,
+      "chatgpt_n": 2,
+      "agent_pass": 4,
+      "agent_n": 6
+    },
+    "G5": {
+      "chatgpt_pass": 2,
+      "chatgpt_n": 2,
+      "agent_pass": 6,
+      "agent_n": 6
+    },
+    "G6": {
+      "chatgpt_pass": 2,
+      "chatgpt_n": 2,
+      "agent_pass": 6,
+      "agent_n": 6
+    }
+  },
+  "agent_g5_auto_vs_checklist": {
+    "agree": 6,
+    "n": 6
+  },
+  "hard": [
+    {
+      "chatgpt": {
+        "task_id": "G2_06",
+        "group": "G2",
+        "checker": "dict_number",
+        "chatgpt_model": "gpt-6-thinking",
+        "run_date": "2026-11-21",
+        "n_visible_errors": null,
+        "transcript": "G2_06.md",
+        "notes": "From ChatGPT data export (2026-11-24). memory_scope=global_enabled. Export has no code cells, so n_visible_errors left blank.",
+        "status": "PASS",
+        "reason": "3/3 values within tolerance",
+        "answer": {
+          "card": 45.11,
+          "cash": 30.02,
+          "e-wallet": 24.88
+        }
+      },
+      "agent_passes": "1/3",
+      "agent_error_classes": [
+        "S4"
+      ],
+      "agent_failure": "answer assigned as a JSON string instead of a dict",
+      "chatgpt_error_classes": null
+    },
+    {
+      "chatgpt": {
+        "task_id": "G4_03",
+        "group": "G4",
+        "checker": "integer",
+        "chatgpt_model": "gpt-6-thinking",
+        "run_date": "2026-11-21",
+        "n_visible_errors": null,
+        "transcript": "G4_03.md",
+        "notes": "From ChatGPT data export (2026-11-24). memory_scope=global_enabled. Export has no code cells, so n_visible_errors left blank.",
+        "status": "PASS",
+        "reason": "answer=15 expected=15",
+        "answer": 15
+      },
+      "agent_passes": "0/3",
+      "agent_error_classes": [
+        "S2"
+      ],
+      "agent_failure": "blank ages counted as invalid (18 instead of 15)",
+      "chatgpt_error_classes": null
+    },
+    {
+      "chatgpt": {
+        "task_id": "G4_04",
+        "group": "G4",
+        "checker": "dict_number",
+        "chatgpt_model": "gpt-6-thinking",
+        "run_date": "2026-11-21",
+        "n_visible_errors": null,
+        "transcript": "G4_04.md",
+        "notes": "From ChatGPT data export (2026-11-24). memory_scope=global_enabled. Export has no code cells, so n_visible_errors left blank.",
+        "status": "PASS",
+        "reason": "3/3 values within tolerance",
+        "answer": {
+          "S1": 0,
+          "S2": 12,
+          "S3": 20
+        }
+      },
+      "agent_passes": "1/3",
+      "agent_error_classes": [
+        "S4",
+        "S5"
+      ],
+      "agent_failure": "wrong keys or JSON text; repeated code until max_steps",
+      "chatgpt_error_classes": null
+    },
+    {
+      "chatgpt": {
+        "task_id": "G6_02",
+        "group": "G6",
+        "checker": "composite",
+        "chatgpt_model": "gpt-6-thinking",
+        "run_date": "2026-11-21",
+        "n_visible_errors": null,
+        "transcript": "G6_02.md",
+        "notes": "From ChatGPT data export (2026-11-24). memory_scope=global_enabled. Export has no code cells, so n_visible_errors left blank.",
+        "status": "PASS",
+        "reason": "2/2 fields correct",
+        "answer": {
+          "busiest_month": "2024-07",
+          "mean_cost_by_diagnosis": {
+            "Asthma": 988480,
+            "Checkup": 212504,
+            "Diabetes": 1622614,
+            "Flu": 351338,
+            "Hypertension": 1213190
+          }
+        }
+      },
+      "agent_passes": "0/3",
+      "agent_error_classes": [
+        "S2",
+        "S3"
+      ],
+      "agent_failure": "data_dictionary rules not applied (day-first dates, '.' thousands separator); integer costs turned into NaN",
+      "chatgpt_error_classes": null
+    },
+    {
+      "chatgpt": {
+        "task_id": "G6_03",
+        "group": "G6",
+        "checker": "composite",
+        "chatgpt_model": "gpt-6-thinking",
+        "run_date": "2026-11-21",
+        "n_visible_errors": null,
+        "transcript": "G6_03.md",
+        "notes": "From ChatGPT data export (2026-11-24). memory_scope=global_enabled. Export has no code cells, so n_visible_errors left blank.",
+        "status": "PASS",
+        "reason": "3/3 fields correct",
+        "answer": {
+          "n_after_join": 295,
+          "headcount_by_location": {
+            "Da Nang": 77,
+            "HCMC": 96,
+            "Hanoi": 122
+          },
+          "median_tenure_years": 6.12
+        }
+      },
+      "agent_passes": "0/3",
+      "agent_error_classes": [
+        "S2"
+      ],
+      "agent_failure": "median tenure computed on the joined rows instead of all employees",
+      "chatgpt_error_classes": null
+    }
+  ],
+  "hard_selection": "POST-HOC: the 5 tasks the final agent configuration (full) always fails or fails in some seeds, chosen AFTER seeing the agent's failures (runs abl-full-v1, abl-full-s43, abl-full-s44). Not part of the pre-registered 12-task comparison (chatgpt_subset in tasks.json)."
+}
