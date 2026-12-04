@@ -100,3 +100,45 @@ def test_column_checks_and_outliers():
 def test_num_has_no_scientific_notation_for_big_numbers():
     assert R._num(20640.0) == "20640" and R._num(452600.0) == "452600" and R._num(3.1415926) == "3.142"
     assert R.md_to_html("# Phân tích chưa hoàn tất").startswith("<h2>")
+
+
+# --------------------------------------------------------------------------
+# Ungrounded numbers highlighted in report.html (IMPROVEMENTS P0.1)
+# --------------------------------------------------------------------------
+def _marked(md: str, source: str) -> tuple[str, list[str]]:
+    import open_mode as OM
+    tokens = OM.grounding(md, source)["ungrounded_tokens"]
+    html_text, _ = R.mark_ungrounded(R.md_to_html(md), tokens)
+    marked = re.findall(r"<mark class='chk'[^>]*>([^<]*)</mark>", html_text)
+    return html_text, marked
+
+
+def test_grounded_numbers_are_not_marked_and_ungrounded_are():
+    html_text, marked = _marked("## 1. Tổng quan\nCó 12 cột và 37 nhóm.", "shape (500, 12)")
+    assert marked == ["37"]
+    assert "title='Cần kiểm tra" in html_text and "sai" not in R.CHECK_TITLE
+
+
+def test_percentages_follow_the_grounding_rule():
+    # 40% matches a printed proportion 0.4; 55% matches nothing
+    _, marked = _marked("Tỉ lệ sống sót 40% so với 55% ở nhóm kia.", "rate 0.4")
+    assert marked == ["55%"]
+
+
+def test_vietnamese_thousand_dots():
+    # 20.640 = 20640 printed by code; 30.500 has no source
+    _, marked = _marked("Có 20.640 dòng, trung vị giá 30.500.", "rows 20640")
+    assert marked == ["30.500"]
+
+
+def test_headings_tags_and_attributes_are_never_touched():
+    html_text, marked = _marked("## 7. Kết luận năm 2024\n\n- Nhóm **37** lớn nhất; mã a37 khác.", "nothing")
+    assert marked == ["37"] and "<h2>7. Kết luận năm 2024</h2>" in html_text
+    assert "a37" in html_text and "<b><mark" in html_text
+    raw = "<p data-n='37'>37 và 2.5e+03</p>"
+    out, n = R.mark_ungrounded(raw, ["37", "2.5e+03"])
+    assert n == 2 and out.startswith("<p data-n='37'><mark") and "<mark class='chk'" in out.split("và")[1]
+
+
+def test_no_tokens_means_no_change():
+    assert R.mark_ungrounded("<p>12</p>", []) == ("<p>12</p>", 0)

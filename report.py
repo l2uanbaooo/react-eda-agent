@@ -453,7 +453,8 @@ h1{font-size:1.6em}h2{border-bottom:1px solid #ccc;padding-bottom:4px;margin-top
 table{border-collapse:collapse;margin:8px 0 16px;font-size:.9em}th,td{border:1px solid #ccc;padding:3px 8px;text-align:left}
 caption{text-align:left;font-weight:600;padding:4px 0}.src{color:#888;font-size:.85em;font-weight:normal}
 .finding{border-left:3px solid #4a7;padding:2px 12px;margin:12px 0}pre{white-space:pre-wrap;background:#f6f6f6;padding:6px}
-blockquote{margin:4px 0 4px 12px;color:#444;font-style:italic}figure{margin:16px 0}"""
+blockquote{margin:4px 0 4px 12px;color:#444;font-style:italic}figure{margin:16px 0}
+mark.chk{background:#fff1a8;border-bottom:1px dashed #b8860b;padding:0 1px;color:inherit}"""
 
 
 def render_html(doc: dict) -> str:
@@ -565,6 +566,51 @@ def md_to_html(md: str) -> str:
     return "\n".join(out)
 
 
+CHECK_TITLE = "Cần kiểm tra: không tìm thấy con số này trong output của code"
+
+
+def _number_spans(text: str) -> list[tuple[int, int, str]]:
+    """(start, end, label) of every number token, found exactly as open_mode.grounding() finds them;
+    the label carries a trailing % like the grounding's ungrounded_tokens."""
+    from open_mode import NUMBER_RE, SCI_RE
+    t = text.replace("−", "-")                                    # same length: offsets stay valid
+    spans = [(m.start(), m.end(), m.group(0)) for m in SCI_RE.finditer(t)]
+    masked = SCI_RE.sub(lambda m: " " * len(m.group(0)), t)
+    for m in NUMBER_RE.finditer(masked):
+        pct = masked[m.end():m.end() + 2].lstrip().startswith("%")
+        spans.append((m.start(), m.end(), m.group(0) + ("%" if pct else "")))
+    return sorted(spans)
+
+
+def mark_ungrounded(body_html: str, tokens: list[str]) -> tuple[str, int]:
+    """Highlight the ungrounded numbers in rendered agent text: text nodes only (never inside a tag or
+    attribute) and never in headings, which the grounding check skips too. Returns (html, marks)."""
+    want = set(tokens or [])
+    if not want:
+        return body_html, 0
+    out, n, in_heading = [], 0, False
+    for part in re.split(r"(<[^>]+>)", body_html):
+        if part.startswith("<"):
+            if re.match(r"<h[1-6][\s>]", part):
+                in_heading = True
+            elif re.match(r"</h[1-6]>", part):
+                in_heading = False
+            out.append(part)
+            continue
+        if in_heading or not part:
+            out.append(part)
+            continue
+        pos, buf = 0, []
+        for start, end, label in _number_spans(part):
+            if label in want:
+                if label.endswith("%"):                              # mark "12.5%" whole, not "12.5"
+                    end = part.index("%", end) + 1
+                buf.append(part[pos:start] + f"<mark class='chk' title='{CHECK_TITLE}'>{part[start:end]}</mark>")
+                pos, n = end, n + 1
+        out.append("".join(buf) + part[pos:])
+    return "".join(out), n
+
+
 def _split_before_section(md: str, n: int) -> tuple[str, str]:
     """(text before the '## n.' heading, rest); ('md', '') when the heading is missing."""
     m = re.search(rf"^##\s*{n}\.", md, re.M)
@@ -596,7 +642,17 @@ def build_open_report(run_dir: Path, name: str, dataset: str, datasets_dir: Path
     counter = [0]
     figs_html = "".join(_html_block(chart(f, _fig_title(f, n), "agent", name), counter) for n, f in figures)
     before7, rest = _split_before_section(report_md, 7)
-    body = md_to_html(before7) + figs_html + md_to_html(rest)
+    g = res.get("grounding") or {}
+    tokens = g.get("ungrounded_tokens") or []
+    part1, n1 = mark_ungrounded(md_to_html(before7), tokens)
+    part7, n7 = mark_ungrounded(md_to_html(rest), tokens)
+    body = part1 + figs_html + part7
+    if n1 + n7:
+        cut = (" Danh sách được kiểm tra bị giới hạn nên có thể còn số chưa được tô; xem phụ lục."
+               if (g.get("ungrounded") or 0) > len(tokens) else "")
+        body = ("<p class='src'><mark class='chk'>Số được tô nền</mark>: không tìm thấy trong output của code "
+                "(kiểm tra tự động, không dùng LLM), nên <b>cần kiểm tra</b>; như vậy không có nghĩa là sai. "
+                f"Số không tô vẫn có thể bị gán sai nhóm hoặc sai ngữ cảnh.{cut}</p>" + body)
     if res.get("user_prompt"):
         body = (f"<div class='finding'><p><b>Yêu cầu của bạn:</b> {html.escape(res['user_prompt'])}</p></div>" + body)
     # appendix: how the report was made + the deterministic profile of the file (not given to the judges)

@@ -300,18 +300,18 @@ def show_preview(st, pv: dict) -> None:
                 notes.append(f"{s['duplicates']} dòng trùng")
             st.caption(f"{s['shape'][0]} dòng x {s['shape'][1]} cột" + ("; " + "; ".join(notes) if notes else ""))
             t_rows, t_cols, t_stats = st.tabs(["Dòng đầu", "Cột", "Thống kê cột số"])
-            t_rows.dataframe(s["head"], use_container_width=True)
+            t_rows.dataframe(s["head"], width="stretch")
             n = max(s["shape"][0], 1)
             t_cols.dataframe([{"Cột": c["name"], "Kiểu": c["dtype"], "Thiếu": c["missing"],
                                "% thiếu": round(100 * c["missing"] / n, 1), "Số giá trị khác nhau": c.get("unique"),
-                               "Ví dụ": c["example"]} for c in s["columns"]], use_container_width=True, hide_index=True)
+                               "Ví dụ": c["example"]} for c in s["columns"]], width="stretch", hide_index=True)
             if s.get("stats") is not None:
-                t_stats.dataframe(s["stats"], use_container_width=True)
+                t_stats.dataframe(s["stats"], width="stretch")
             else:
                 t_stats.caption("Không có cột số.")
 
 
-def show_result(st, components, out: dict, key: str) -> None:
+def show_result(st, out: dict, key: str) -> None:
     res = out["result"]
     p1, g, p2 = res["phase1"], res.get("grounding") or {}, res.get("phase2") or {}
     if res.get("user_prompt"):
@@ -328,7 +328,7 @@ def show_result(st, components, out: dict, key: str) -> None:
     t = res.get("timing")
     if t:
         with st.expander(f"Thời gian và tốc độ: tổng {t['total_s']:.0f}s", expanded=False):
-            st.dataframe(timing_rows(t), use_container_width=True, hide_index=True)
+            st.dataframe(timing_rows(t), width="stretch", hide_index=True)
     if p1.get("guard_gave_up"):
         st.warning("Không đạt ngưỡng biểu đồ: agent không tạo đủ biểu đồ sau các lần nhắc, nên báo cáo có thể không có biểu đồ.")
     if p2.get("cjk_flag"):
@@ -337,7 +337,7 @@ def show_result(st, components, out: dict, key: str) -> None:
         st.error(f"Không có báo cáo: {out['error']}")
         return
     html_text = out["html_path"].read_text(encoding="utf-8")
-    components.html(html_text, height=1400, scrolling=True)
+    st.iframe(html_text, height=1400)
     st.download_button("Tải báo cáo HTML", html_text, file_name=f"report_{Path(out['file']).stem}.html",
                        mime="text/html", key=f"dl_html_{key}")
     st.download_button("Tải báo cáo Markdown", out["report_md_path"].read_text(encoding="utf-8"),
@@ -347,7 +347,6 @@ def show_result(st, components, out: dict, key: str) -> None:
 def main() -> None:
     import pandas as pd
     import streamlit as st
-    import streamlit.components.v1 as components
     from llm import OllamaClient
 
     @st.cache_data(show_spinner="Đang đọc dữ liệu...")
@@ -415,7 +414,7 @@ def main() -> None:
             if not files:
                 st.warning(f"Không có file dữ liệu được hỗ trợ trong {root} (hỗ trợ: {', '.join(SUPPORTED)}).")
             else:
-                st.dataframe(files, use_container_width=True, hide_index=True,
+                st.dataframe(files, width="stretch", hide_index=True,
                              column_config={"rel": "File", "format": "Loại", "size_kb": "KB"})
                 picked = st.multiselect("File cần phân tích (chọn một hoặc nhiều)", [f["rel"] for f in files],
                                         default=[files[0]["rel"]], key="picked_files")
@@ -470,11 +469,11 @@ def main() -> None:
         st.session_state["results"] = results             # survives the reruns caused by the download buttons
     results = st.session_state.get("results") or []
     if len(results) == 1:
-        show_result(st, components, results[0], "0")
+        show_result(st, results[0], "0")
     elif results:
         for tab, (i, out) in zip(st.tabs([r["file"] for r in results]), enumerate(results)):
             with tab:
-                show_result(st, components, out, str(i))
+                show_result(st, out, str(i))
 
 
 if __name__ == "__main__":

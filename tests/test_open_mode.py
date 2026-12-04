@@ -390,3 +390,20 @@ def test_bar_chart_with_one_bar_per_row_is_warned_and_prompt_rules_present():
     v2 = P.REPORT_WRITER_TEMPLATE_V2
     assert "Describe a chart only by its type" in v2 and "never guess what a column means" in v2
     assert "own knowledge" in v2
+
+
+def test_open_report_highlights_ungrounded_numbers_only_in_html(tmp_path):
+    cfg = _cfg(tmp_path)
+    run_dir = tmp_path / "runs" / "open-mark"
+    OM.prepare_manifest(run_dir, cfg)
+    llm = ScriptedLLM(_phase1(str((DATASETS / "real" / "titanic.csv").resolve())) + [REPORT])
+    res = OM.run_open(cfg, llm, "real/titanic.csv", run_dir)
+    out = R.build_open_report(run_dir, res["name"], "real/titanic.csv", DATASETS, tmp_path / "reports")
+    body = (out / "report.html").read_text(encoding="utf-8").split("</head>", 1)[1]
+    agent_part = body.split("<h2>8. Phụ lục")[0]
+    assert ">4242.5</mark>" in agent_part and ">891</mark>" not in agent_part
+    assert "cần kiểm tra" in agent_part and "không có nghĩa là sai" in agent_part
+    assert "<mark" not in body.split("<h2>8. Phụ lục")[1]                  # appendix untouched
+    assert "<mark" not in (out / "report_judge.md").read_text(encoding="utf-8")
+    md = (run_dir / "open" / res["name"] / "report_agent.md").read_text(encoding="utf-8")
+    assert "<mark" not in md
