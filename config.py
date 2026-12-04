@@ -95,6 +95,9 @@ class Config:
     # open_guard_v2: FINAL refused until guard_v2_min_figures charts exist (max guard_v2_max_refusals times, then accepted
     # and flagged); no deadlock with the repeat guard; app only. eval/open_hint_registration.md
     open_guard_v2: bool = False
+    # data_guard: after each step the worker flags columns a type conversion destroyed (S3); warning in the
+    # observation, nothing blocked. Default OFF = all evaluated runs; app only. eval/open_hint_registration.md
+    data_guard: bool = False
     guard_v2_min_figures: int = 2
     guard_v2_max_refusals: int = 3
     # open_guard (designed AFTER seeing open-full-s42; eval/open_guard_registration.md)

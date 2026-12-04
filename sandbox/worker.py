@@ -140,8 +140,68 @@ def _on_alarm(signum, frame):
 
 _step_counter = 0
 
+# ---- data_guard: warn when a step's type conversion destroys a column (lesson S3) ----
+GUARD_MAX_FRAMES = 20                 # DataFrames compared per step
+GUARD_MAX_COLS = 500                  # columns compared per DataFrame
+GUARD_NUNIQUE_MAX_CELLS = 5_000_000   # above this, distinct counts are skipped (only missing values compared)
+GUARD_MIN_LOST = 0.2                  # share of rows that turned missing in a converted column
+GUARD_MAX_WARNINGS = 5
 
-def _exec(ns: dict, code: str, timeout: float) -> dict:
+
+def frame_snapshot(ns: dict) -> dict:
+    """{variable: (n_rows, {column: (dtype, n_non_missing, n_distinct or None)})} for the DataFrames in ns."""
+    try:
+        import pandas as pd
+    except ImportError:  # pragma: no cover
+        return {}
+    snap = {}
+    for name, v in list(ns.items()):
+        if name.startswith("_") or not isinstance(v, pd.DataFrame):
+            continue
+        if len(snap) >= GUARD_MAX_FRAMES:
+            break
+        distinct = v.size <= GUARD_NUNIQUE_MAX_CELLS
+        cols = {}
+        for i, c in enumerate(v.columns[:GUARD_MAX_COLS]):
+            s = v.iloc[:, i]
+            try:
+                nu = int(s.nunique()) if distinct else None
+            except TypeError:                       # unhashable cells
+                nu = None
+            cols[c] = (str(s.dtype), int(s.notna().sum()), nu)
+        snap[name] = (len(v), cols)
+    return snap
+
+
+def data_warnings(before: dict, after: dict) -> list[str]:
+    """Columns whose dtype changed in this step AND that lost most of their values or collapsed to one value."""
+    out = []
+    for name, (n1, cols1) in before.items():
+        if name not in after or not n1:
+            continue
+        n2, cols2 = after[name]
+        if not n2:
+            continue
+        for c, (d1, nn1, nu1) in cols1.items():
+            if c not in cols2 or cols2[c][0] == d1:
+                continue
+            d2, nn2, nu2 = cols2[c]
+            label = f"{name}[{c!r}]"
+            lost = nn1 / n1 - nn2 / n2
+            if nn1 >= 5 and lost >= GUARD_MIN_LOST:
+                out.append(f"{label} changed {d1} -> {d2} and {round(lost * 100)}% of the rows became missing "
+                           f"({nn1}/{n1} non-missing before, {nn2}/{n2} after): the conversion failed on most values. "
+                           "Look at the raw values first; do not convert text columns to numbers.")
+            elif nu1 is not None and nu2 is not None and nu1 >= 2 and nu2 <= 1 and nn2 > 0:
+                out.append(f"{label} changed {d1} -> {d2} and now holds ONE value in every row "
+                           f"({nu1} distinct values before): the original values were destroyed. "
+                           "Reload the data or rebuild the column; keep text categories as text.")
+            if len(out) >= GUARD_MAX_WARNINGS:
+                return out
+    return out
+
+
+def _exec(ns: dict, code: str, timeout: float, data_guard: bool = False) -> dict:
     global _step_counter
     _step_counter += 1
     fname = f"<step{_step_counter}>"
@@ -149,6 +209,7 @@ def _exec(ns: dict, code: str, timeout: float) -> dict:
     linecache.cache[fname] = (len(code), None, code.splitlines(True), fname)
     out, err = io.StringIO(), io.StringIO()
     res = {"ok": True, "error": None, "traceback": None, "timed_out": False}
+    before = _safe_snapshot(ns) if data_guard else None
     t0 = time.perf_counter()
     if HAS_ALARM and timeout > 0:
         signal.signal(signal.SIGALRM, _on_alarm)
@@ -173,7 +234,20 @@ def _exec(ns: dict, code: str, timeout: float) -> dict:
             signal.setitimer(signal.ITIMER_REAL, 0)
     res.update(stdout=_cap(out.getvalue()), stderr=_cap(err.getvalue()),
                duration_s=round(time.perf_counter() - t0, 3))
+    if before is not None and res["ok"]:
+        after = _safe_snapshot(ns)
+        try:
+            res["data_warnings"] = data_warnings(before, after) if after is not None else []
+        except Exception:  # noqa: BLE001 - a check must never break a step
+            res["data_warnings"] = []
     return res
+
+
+def _safe_snapshot(ns: dict) -> dict | None:
+    try:
+        return frame_snapshot(ns)
+    except Exception:  # noqa: BLE001 - a check must never break a step
+        return None
 
 
 def _versions() -> dict:
@@ -205,7 +279,8 @@ def main() -> None:
             continue
         op, rid = req.get("op"), req.get("id")
         if op == "exec":
-            _send({"id": rid, **_exec(ns, req.get("code", ""), float(req.get("timeout", 60)))})
+            _send({"id": rid, **_exec(ns, req.get("code", ""), float(req.get("timeout", 60)),
+                                      bool(req.get("data_guard")))})
         elif op == "get_answer":
             val = ns.get("answer")
             try:

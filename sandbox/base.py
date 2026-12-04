@@ -20,7 +20,7 @@ import threading
 import time
 from abc import ABC, abstractmethod
 from collections import deque
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 PREFIX = b"@@EDA@@ "
@@ -46,6 +46,7 @@ class ExecResult:
     timed_out: bool = False
     state_lost: bool = False
     duration_s: float = 0.0
+    data_warnings: list[str] = field(default_factory=list)   # cfg.data_guard: a conversion destroyed a column
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -83,7 +84,10 @@ def format_observation(res: ExecResult, max_chars: int = 2000) -> str:
         parts.append("[sandbox] The Python session was restarted: all variables were lost. "
                      "Reload the data before continuing.")
     text = "\n".join(parts) if parts else "(no output)"
-    return truncate_middle(text, max_chars)
+    text = truncate_middle(text, max_chars)
+    if res.data_warnings:                       # never cut: appended after the length limit of the output
+        text += "\n" + "\n".join(f"[data warning] {w}" for w in res.data_warnings)
+    return text
 
 
 class WorkerClient:
@@ -258,7 +262,10 @@ class Sandbox(ABC):
         hard = soft + self.cfg.hard_timeout_grace_s
         t0 = time.monotonic()
         try:
-            resp = self.client.request({"op": "exec", "code": code, "timeout": soft}, timeout=hard)
+            req = {"op": "exec", "code": code, "timeout": soft}
+            if getattr(self.cfg, "data_guard", False):
+                req["data_guard"] = True
+            resp = self.client.request(req, timeout=hard)
         except WorkerDied:
             tail = self.client.stderr_tail(5) if self.client else ""
             self._restart()
@@ -274,7 +281,8 @@ class Sandbox(ABC):
         return ExecResult(ok=bool(resp.get("ok")), stdout=resp.get("stdout", ""),
                           stderr=resp.get("stderr", ""), error=resp.get("error"),
                           traceback=resp.get("traceback"), timed_out=bool(resp.get("timed_out")),
-                          duration_s=float(resp.get("duration_s", 0.0)))
+                          duration_s=float(resp.get("duration_s", 0.0)),
+                          data_warnings=list(resp.get("data_warnings") or []))
 
     def get_answer(self) -> tuple[bool, object, str | None]:
         """(found, value, error). found=False when `answer` is still None."""

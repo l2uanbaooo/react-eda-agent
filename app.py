@@ -34,7 +34,7 @@ PINNED_PANDAS = "2.2.3"          # requirements: pandas 3.x changes the string d
 # Demo configuration, decided by the pre-registered criteria in eval/open_guard_registration.md:
 # open_guard_lite met C1 and C3 on open-lite-s42 (eval/OPEN_FACTCHECK_lite_s42.md); open_guard stays OFF.
 DEMO_OVERRIDES = {"open_guard_lite": True, "open_guard": False, "error_hint_v2": True,
-                  "report_writer_v2": True, "open_guard_v2": True}
+                  "report_writer_v2": True, "open_guard_v2": True, "data_guard": True}
 # Fixed warning shown on every page (share from eval/OPEN_FACTCHECK_lite_s42.md: 7/43 claims wrong or fabricated)
 DEMO_WARNING = ("Báo cáo do model 14B viết; khoảng 16% khẳng định có thể sai, "
                 "hãy kiểm tra số liệu trước khi dùng.")
@@ -147,6 +147,8 @@ def progress_line(rec: dict, elapsed_s: float) -> str | None:
         what = "FINAL bị từ chối (chưa đủ biểu đồ)"
     elif ex.get("ok") is False:
         what = "chạy code: lỗi" + (" (quá thời gian)" if ex.get("timed_out") else "")
+    elif ex.get("data_warnings"):
+        what += f" (cảnh báo: {len(ex['data_warnings'])} cột bị hỏng khi đổi kiểu)"
     code_s = f", code {ex['duration_s']:.1f}s" if ex.get("duration_s") is not None else ""
     return f"Pha 1, bước {rec.get('step')}: {what}. LLM {x.get('duration_s') or 0:.1f}s, {tok} token{speed}{code_s}. {el}"
 

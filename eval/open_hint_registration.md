@@ -46,3 +46,19 @@ Chỉ app bật (cùng cờ `report_writer_v2`); các run đã chấm giữ nguy
 - **Yêu cầu của người dùng** (ô nhập trong app, tối đa 2000 ký tự): nối vào đề bài pha 1 ("ADDITIONAL REQUEST FROM THE USER ...") và vào template pha 2 (khối "USER REQUEST", trả lời ở mục 7, chỉ dùng nguồn có sẵn). Ghi trong `open_result.json` và hiện ở đầu báo cáo HTML.
 - Loader (`data.py`), thay đổi áp dụng cho mọi cấu hình nhưng **không đổi** cách đọc 14 bảng của bộ dữ liệu đóng băng (đã so sánh từng bảng: 0 khác biệt):
   nhận UTF-16 (BOM), bỏ dòng mô tả trước tiêu đề (CSV và Excel), đếm dấu phân cách ngoài ngoặc kép, bỏ qua dòng sai số cột, mọi lỗi đọc file thành `DataLoadError` có thông báo rõ.
+
+## Bổ sung: `data_guard`, cảnh báo đổi kiểu phá dữ liệu (2026-12-04, trước khi viết code; thiết kế sau khi thấy lỗi)
+
+Lỗi nhắm tới: lớp **S3** (mất dữ liệu âm thầm khi đổi kiểu). Ví dụ: G6_02 (luôn FAIL ở cấu hình full); `open-lite-s42` sales, nơi agent đổi `region`, `product`, `category` sang số rồi gán 0, phá 3 cột phân loại rồi vẫn vẽ box plot theo vùng (khẳng định #14 bịa).
+F1/F2F3 cho thấy nhắc bằng prompt không đổi được hành vi model, nên đây là **kiểm tra bằng code trong sandbox**, không phải prompt.
+
+Cờ `data_guard` (mặc định OFF; chỉ `app.py` bật). Sau mỗi bước code chạy không lỗi, worker so các DataFrame cùng tên trước/sau bước đó. Với mỗi cột **đổi kiểu** trong bước:
+- (a) tỉ lệ ô có giá trị giảm ≥ 20 điểm phần trăm (và trước đó có ≥ 5 ô có giá trị): cảnh báo "x% giá trị thành thiếu";
+- (b) hoặc trước có ≥ 2 giá trị khác nhau, sau chỉ còn 1 (có ít nhất một ô có giá trị): cảnh báo "cột chỉ còn một giá trị".
+Cảnh báo (tối đa 5 mỗi bước) được nối vào observation dưới dòng `[data warning]` và ghi vào log (`exec.data_warnings`); không chặn, không sửa dữ liệu, agent tự quyết.
+Cột không đổi kiểu không bị kiểm (làm sạch hợp lệ như thay vài giá trị sai bằng NaN không bị báo).
+
+Luật đánh giá (đăng ký trước khi chạy):
+- Bắt buộc trước khi bật trong app: test tái hiện lỗi sales (đổi chữ sang số rồi gán 0 phải có cảnh báo) và các phép làm sạch hợp lệ (điền thiếu, đổi chuỗi số sang số, bỏ trùng, lọc dòng) không có cảnh báo.
+- Chạy 36 task (cấu hình full + `data_guard`, seed 42/43/44) khi có Kaggle: chỉ kết luận theo điều kiện 2 và 3 của `keep_rule` (không làm hỏng task đang luôn PASS) và đếm số cảnh báo, số cảnh báo sai; **không** dùng điều kiện +4 vì lớp S3 chỉ có G6_02 (tối đa +3).
+- Open mode 6 dataset, seed 42: mô tả, không tuyên bố cải thiện (1 lần chạy).

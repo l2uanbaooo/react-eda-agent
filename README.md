@@ -97,8 +97,10 @@ docker build -t eda-sandbox:1.1 -f sandbox/Dockerfile .
 - **Yêu cầu phân tích** (tuỳ chọn): agent vẫn làm EDA tổng quát rồi trả lời thêm yêu cầu ở mục 7 của báo cáo.
 - **Trong lúc chạy:** tiến độ từng bước (thời gian LLM, token, token/s, thời gian chạy code).
 - **Kết quả:** báo cáo HTML (biểu đồ Plotly, phụ lục số liệu tự tính), tải HTML/Markdown, bảng thời gian và tốc độ.
-- App bật các chế độ chỉ dùng cho demo (`open_guard_lite`, `error_hint_v2`, `report_writer_v2`, `open_guard_v2`);
-  chúng được thiết kế sau khi thấy lỗi và đăng ký ở [eval/open_hint_registration.md](eval/open_hint_registration.md).
+- App bật các chế độ chỉ dùng cho demo (`open_guard_lite`, `error_hint_v2`, `report_writer_v2`, `open_guard_v2`,
+  `data_guard`); chúng được thiết kế sau khi thấy lỗi và đăng ký ở [eval/open_hint_registration.md](eval/open_hint_registration.md).
+  `data_guard`: sau mỗi bước code, sandbox tự báo cột bị phá khi đổi kiểu (mất phần lớn giá trị, hoặc cột chữ thành
+  một giá trị duy nhất); agent nhận cảnh báo trong observation. Chưa đo trên Kaggle.
 - Dữ liệu lạ: phần đọc file được kiểm tra trên 26 file khó ([eval/ROBUSTNESS.md](eval/ROBUSTNESS.md)); phần phân tích
   do LLM quyết định nên không đảm bảo được.
 

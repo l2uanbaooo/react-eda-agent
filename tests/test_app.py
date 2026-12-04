@@ -115,7 +115,7 @@ def test_streamlit_page_renders():
 
 def test_demo_enables_all_post_hoc_flags_and_checks_pandas():
     assert APP.DEMO_OVERRIDES == {"open_guard_lite": True, "open_guard": False, "error_hint_v2": True, "open_guard_v2": True,
-                                  "report_writer_v2": True}
+                                  "report_writer_v2": True, "data_guard": True}
     import pandas as pd
     assert pd.__version__ == APP.PINNED_PANDAS
 
@@ -223,3 +223,9 @@ def test_preview_has_quick_statistics(tmp_path):
     sh = preview(p)["sheets"][0]
     assert list(sh["stats"].index) == ["a", "c"] and sh["stats"].loc["a", "max"] == 2
     assert sh["duplicates"] == 1 and {c["name"]: c["unique"] for c in sh["columns"]} == {"a": 2, "b": 2, "c": 1}
+
+
+def test_progress_line_reports_data_warnings():
+    rec = {"event": "step", "step": 5, "kind": "code", "llm": {"duration_s": 3.0, "completion_tokens": 30},
+           "exec": {"ok": True, "duration_s": 0.2, "data_warnings": ["a", "b", "c"]}}
+    assert "3 cột bị hỏng khi đổi kiểu" in APP.progress_line(rec, 10)
