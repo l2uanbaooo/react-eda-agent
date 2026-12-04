@@ -6,3 +6,5 @@ __pycache__/
 runs/
 # local Claude Code / preview settings
 .claude/
+# external benchmarks (downloaded by eval/dabench/fetch.py, verified by checksum)
+datasets/external/
