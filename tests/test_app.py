@@ -180,7 +180,7 @@ def test_page_has_folder_preview_and_prompt_widgets():
     at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
     assert not at.exception
     assert at.text_input(key="folder_path").value == str(APP.DEFAULT_FOLDER)
-    assert at.text_area(key="user_prompt").value == ""
+    assert at.text_area(key="user_prompt").value.startswith("- ")      # auto-filled from the first file
     assert len(at.multiselect(key="picked_files").options) == 11
     assert any("Xem trước dữ liệu" in e.label for e in at.expander)
     at.text_input(key="folder_path").set_value(str(ROOT / "no_such_folder")).run()
@@ -229,3 +229,74 @@ def test_progress_line_reports_data_warnings():
     rec = {"event": "step", "step": 5, "kind": "code", "llm": {"duration_s": 3.0, "completion_tokens": 30},
            "exec": {"ok": True, "duration_s": 0.2, "data_warnings": ["a", "b", "c"]}}
     assert "3 cột bị hỏng khi đổi kiểu" in APP.progress_line(rec, 10)
+
+
+def test_sidebar_preselects_the_model_set_by_env(monkeypatch):
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+    monkeypatch.setenv("EDA_MODEL", "qwen3.6:35b-a3b")
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
+    assert not at.exception and at.selectbox(key="model").value == "qwen3.6:35b-a3b"
+    monkeypatch.setenv("EDA_MODEL", "qwen3.6:35b-a3b-q8_0")              # a tag not in the list is added first
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
+    assert at.selectbox(key="model").value == "qwen3.6:35b-a3b-q8_0"
+
+
+def test_suggest_prompt_uses_the_real_columns(tmp_path):
+    from data import preview
+    p = tmp_path / "sales.csv"
+    rows = ["order_id,order_date,region,product,revenue,cost"]
+    rows += [f"{i},2024-0{i % 9 + 1}-01,{'NSEW'[i % 4]},{'ab'[i % 2]},{100 + i},{50 + i % 7}" for i in range(40)]
+    rows.append("99,2024-01-01,N,a,,50")
+    p.write_text("\n".join(rows), encoding="utf-8")
+    text = APP.suggest_prompt(preview(p))
+    assert "revenue" in text and "region" in text and "order_date" in text
+    assert "order_id" not in text                                          # identifiers are not analysed
+    assert "giá trị thiếu" in text and "biểu đồ đường" in text and "Tương quan" in text
+    assert len(text) <= APP.open_mode.MAX_USER_PROMPT
+    assert APP.suggest_prompt(None) == "" and APP.suggest_prompt({"sheets": [{"error": "x"}]}) == ""
+
+
+def test_autofill_never_overwrites_user_text():
+    state = {}
+    APP.autofill_prompt(state, ("a",), "gợi ý A")
+    assert state["user_prompt"] == "gợi ý A"
+    APP.autofill_prompt(state, ("b",), "gợi ý B")                       # untouched suggestion follows the file
+    assert state["user_prompt"] == "gợi ý B"
+    state["user_prompt"] = "yêu cầu của tôi"
+    APP.autofill_prompt(state, ("c",), "gợi ý C")
+    assert state["user_prompt"] == "yêu cầu của tôi"
+    state["user_prompt"] = ""
+    APP.autofill_prompt(state, ("c",), "gợi ý C")                       # same files: a cleared box stays empty
+    assert state["user_prompt"] == ""
+
+
+def test_page_autofills_prompt_and_keeps_typed_text():
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
+    first = at.text_area(key="user_prompt").value
+    assert first and not at.exception
+    other = at.multiselect(key="picked_files").options[3]
+    at.multiselect(key="picked_files").set_value([other]).run()
+    assert at.text_area(key="user_prompt").value not in ("", first)
+    at.text_area(key="user_prompt").set_value("Chỉ đếm số dòng").run()
+    at.multiselect(key="picked_files").set_value([at.multiselect(key="picked_files").options[0]]).run()
+    assert at.text_area(key="user_prompt").value == "Chỉ đếm số dòng"
+    at.button(key="reset_prompt").click().run()
+    assert at.text_area(key="user_prompt").value == first
+
+
+def test_suggest_prompt_on_the_demo_files():
+    from data import preview
+    d = APP.DEFAULT_FOLDER
+    eu = APP.suggest_prompt(preview(d / "01_ban_hang/eu_sales.csv"))     # 01.01.2024 dates, decimal commas
+    assert "revenue_eur (tổng" in eu and "theo date" in eu and "dạng chữ" not in eu
+    hr = APP.suggest_prompt(preview(d / "02_nhan_su/hr.xlsx"))           # README sheet is skipped
+    assert 'sheet "employees"' in hr and "monthly_salary_usd (tổng" in hr and "emp_id" not in hr
+    clinic = APP.suggest_prompt(preview(d / "03_y_te/clinic_messy.xlsx"))
+    assert "age, cost_vnd là số nhưng lưu dạng chữ" in clinic
+    tips = APP.suggest_prompt(preview(d / "07_du_lieu_thuc/tips.csv"))   # "day" holds Thu/Fri: not a date
+    assert "Xu hướng" not in tips and "total_bill (tổng" in tips
+    house = APP.suggest_prompt(preview(d / "07_du_lieu_thuc/california_housing.csv"))
+    assert "median_house_value (tổng" in house and "longitude" not in house

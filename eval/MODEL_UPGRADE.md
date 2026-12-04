@@ -18,7 +18,10 @@ Từ bản này app hiện bảng **thời gian và tốc độ** sau mỗi lầ
 | `qwen3.6:35b-a3b` (MoE, 3B tham số hoạt động) | ~23 GB | chia 2 GPU | Mỗi token chỉ tính ~3B tham số, nên có thể **nhanh hơn 14B** dù file lớn hơn; là ứng viên tốt nhất để thử |
 | `qwen3.6:27b` (dense) | ~17-19 GB | chia 2 GPU | Có thể mạnh hơn nhưng **chậm hơn** 14B trên T4 |
 
-Tên tag chính xác có thể thay đổi: kiểm tra trên trang thư viện Ollama trước khi pull. Các biến thể "coder" của Qwen3.6 do bên thứ ba đăng chưa được kiểm chứng, nên không dùng.
+Tên tag đã kiểm tra trên [ollama.com/library/qwen3.6/tags](https://ollama.com/library/qwen3.6/tags) (2026-12-04): `qwen3.6:35b-a3b` (23 GB),
+`qwen3.6:35b-a3b-coding` (23-24 GB, bản tinh chỉnh cho viết code, **có trong thư viện chính thức** của Ollama), `qwen3.6:27b`, `qwen3.6:27b-coding` (18-19 GB).
+Bỏ qua các tag MLX/nvfp4 (dành cho Apple/GPU mới) và q8_0/bf16 (30-72 GB, không vừa 2 x T4).
+Notebook riêng để thử: `kaggle/ollama_kaggle_qwen36.ipynb` (mặc định `qwen3.6:35b-a3b-coding`; kiểm tra chia 2 GPU, token/s, định dạng trả lời, tiếng Việt).
 
 ## 3. Điểm kỹ thuật bắt buộc: tắt "thinking"
 Qwen3.x mặc định viết một đoạn suy nghĩ dài trước khi trả lời. Với agent, như vậy sẽ (a) tốn hàng phút mỗi bước trên T4, và (b) có thể chứa khối code làm lệch parser ReAct (agent cần đúng một khối code hoặc FINAL).

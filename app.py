@@ -41,7 +41,7 @@ DEMO_WARNING = ("Báo cáo do model 14B viết; khoảng 16% khẳng định có
 SKIP_DIRS = {"__pycache__", "node_modules", ".git", ".venv", "venv"}
 # Models offered in the sidebar. The first is the model of every evaluated run; the others must be pulled on the
 # Kaggle server first (kaggle/ollama_kaggle.ipynb, AGENT_MODEL). Qwen3.x run with "thinking" off (llm.py).
-MODEL_CHOICES = ["qwen2.5-coder:14b", "qwen3.5:9b", "qwen3.6:35b-a3b", "qwen3.6:27b"]
+MODEL_CHOICES = ["qwen2.5-coder:14b", "qwen3.6:35b-a3b-coding", "qwen3.6:35b-a3b", "qwen3.6:27b", "qwen3.5:9b"]
 OTHER_MODEL = "(nhập tên khác)"
 
 
@@ -169,6 +169,112 @@ def timing_rows(t: dict) -> list[dict]:
     ]
 
 
+_DATE_NAME = re.compile(r"date|time|month|year|period|^ts$|ngay|ngày|tháng|thang|năm|thời gian", re.I)
+_ID_NAME = re.compile(r"(^|_|\b)(id|code|ma|mã|stt|index|key|zip|phone)($|_|\b)", re.I)
+_GEO_NAME = re.compile(r"^(lat|lon|lng|latitude|longitude|x|y)$", re.I)
+_MEASURES = ("revenue", "doanh", "sales", "profit", "amount", "value", "price", "giá", "salary", "lương", "income",
+             "spent", "charges", "cost", "total", "bill", "survived", "target", "score", "tip", "quantity", "units", "count")
+_MEASURE_NAME = re.compile("|".join(_MEASURES), re.I)
+_DATE_TEXT = re.compile(r"^\d{1,4}[./-]\d{1,2}[./-]\d{1,4}")
+
+
+def _measure_rank(name: str) -> int:
+    low = name.lower()
+    return next((i for i, k in enumerate(_MEASURES) if k in low), len(_MEASURES))
+_NUMBER_TEXT = re.compile(r"^-?[\d.,\s]+$")
+
+
+def _looks_like_date(text: str) -> bool:
+    import pandas as pd
+    if _DATE_TEXT.match(text):
+        return True                                          # 01.01.2024, 2024-01-05, 5/1/24
+    if not text or _NUMBER_TEXT.match(text) or not re.search(r"\d", text):
+        return False                                         # "Sun", "Thu" or plain numbers are not dates
+    try:
+        pd.to_datetime(text)
+        return True
+    except (ValueError, TypeError, OverflowError):
+        return False
+
+
+def _main_sheet(pv: dict | None) -> dict | None:
+    ok = [s for s in (pv or {}).get("sheets", []) if not s.get("error") and s.get("columns")]
+    return max(ok, key=lambda s: int(s["shape"][0]) * len(s["columns"]), default=None)  # skip README/dictionary sheets
+
+
+def suggest_prompt(pv: dict | None) -> str:
+    """Analysis request suggested from a data preview (deterministic, no LLM): the user can edit it."""
+    sheet = _main_sheet(pv)
+    if sheet is None:
+        return ""
+    n_rows = max(int(sheet["shape"][0]), 1)
+    dates, nums, cats, num_text = [], [], [], []
+    for c in sheet["columns"]:
+        name, dtype, uniq, ex = str(c["name"]), str(c["dtype"]).lower(), c.get("unique"), str(c.get("example") or "")
+        numeric = dtype.startswith(("int", "float", "uint"))
+        if "datetime" in dtype or (dtype == "object" and _DATE_NAME.search(name) and _looks_like_date(ex)):
+            dates.append(name)
+        elif _ID_NAME.search(name) or (uniq == n_rows and n_rows > 20 and not dtype.startswith("float")):
+            continue                                         # identifiers are neither measures nor groups
+        elif numeric and uniq is not None and uniq <= 10 and not _MEASURE_NAME.search(name):
+            cats.append(name)                                # e.g. pclass, performance_score 1-5
+        elif numeric:
+            nums.append(name)
+        elif ex and _NUMBER_TEXT.match(ex) and uniq is not None and uniq > 30:
+            num_text.append(name)                            # numbers stored as text (messy files)
+        elif uniq is not None and 2 <= uniq <= 30 and uniq < n_rows:
+            cats.append(name)
+    nums = [n for n in nums + num_text if not _GEO_NAME.search(n)] or nums + num_text   # coordinates are not measures
+    nums.sort(key=_measure_rank)                             # revenue/value/... first; stable keeps file order
+    lines = []
+    sheets_ok = [s for s in pv.get("sheets", []) if not s.get("error") and s.get("columns")]
+    if len(sheets_ok) > 1:
+        lines.append(f"File có {len(sheets_ok)} sheet; phân tích chủ yếu sheet \"{sheet['name']}\", "
+                     "nối với sheet khác qua cột chung nếu có.")
+    if num_text:
+        lines.append(f"Các cột {', '.join(num_text[:4])} là số nhưng lưu dạng chữ: đổi sang số cẩn thận, "
+                     "báo số giá trị không đổi được, không để mất dữ liệu.")
+    missing = [str(c["name"]) for c in sheet["columns"] if c.get("missing")]
+    if missing or sheet.get("duplicates"):
+        what = []
+        if missing:
+            what.append(f"giá trị thiếu (các cột {', '.join(missing[:4])}{', ...' if len(missing) > 4 else ''})")
+        if sheet.get("duplicates"):
+            what.append(f"{sheet['duplicates']} dòng trùng")
+        lines.append(f"Kiểm tra và xử lý {' và '.join(what)} trước khi phân tích; nói rõ đã xử lý thế nào.")
+    if nums and cats:
+        lines.append(f"So sánh {nums[0]} (tổng và trung bình) theo {cats[0]}; vẽ biểu đồ cột và nêu nhóm cao nhất, thấp nhất.")
+        if len(cats) > 1:
+            lines.append(f"Xem {nums[0]} thay đổi thế nào theo cả {cats[0]} và {cats[1]}.")
+    if nums and dates:
+        lines.append(f"Xu hướng của {nums[0]} theo {dates[0]} (gộp theo tháng hoặc năm nếu hợp lý); vẽ biểu đồ đường.")
+    if len(nums) >= 2:
+        lines.append(f"Tương quan giữa các cột số ({', '.join(nums[:5])}); chỉ ra cặp tương quan mạnh nhất.")
+    elif len(nums) == 1:
+        lines.append(f"Phân phối của {nums[0]}: giá trị điển hình, độ lệch và giá trị ngoại lai; vẽ histogram.")
+    if cats and not nums:
+        lines.append(f"Tần suất các nhóm trong {', '.join(cats[:3])}; vẽ biểu đồ cột.")
+    if not lines:
+        return ""
+    lines.append("Kết luận bằng 3-5 phát hiện chính, mỗi phát hiện có con số cụ thể.")
+    return "\n".join(f"- {line}" for line in lines)[:open_mode.MAX_USER_PROMPT]
+
+
+MULTI_FILE_PROMPT = ("- Với mỗi file: kiểm tra dữ liệu thiếu và dòng trùng, mô tả các cột chính.\n"
+                     "- So sánh các nhóm quan trọng và xu hướng theo thời gian nếu có; vẽ biểu đồ cho kết quả.\n"
+                     "- Kết luận bằng 3-5 phát hiện chính, mỗi phát hiện có con số cụ thể.")
+
+
+def autofill_prompt(state, key: tuple, suggestion: str) -> None:
+    """Put the suggestion in the request box when the file selection changes, never over text the user wrote."""
+    if state.get("prompt_for") == key:
+        return
+    current = (state.get("user_prompt") or "").strip()
+    if not current or current == (state.get("prompt_suggested") or "").strip():
+        state["user_prompt"] = suggestion
+    state["prompt_for"], state["prompt_suggested"] = key, suggestion
+
+
 # ----------------------------------------------------------------------------
 # UI
 # ----------------------------------------------------------------------------
@@ -271,7 +377,7 @@ def main() -> None:
                 st.info("Đang dùng Ollama trên máy này. Nếu Ollama chạy trên Kaggle, hãy dán URL tunnel vào ô trên.")
         st.subheader("Cấu hình")
         choices = MODEL_CHOICES if cfg.model in MODEL_CHOICES else [cfg.model] + MODEL_CHOICES
-        model = st.selectbox("Model", choices + [OTHER_MODEL], key="model",
+        model = st.selectbox("Model", choices + [OTHER_MODEL], index=choices.index(cfg.model), key="model",
                              help="qwen2.5-coder:14b là model của mọi kết quả đánh giá. Model khác phải được pull trên "
                                   "Kaggle trước (AGENT_MODEL trong notebook). Qwen3.x tự chạy với thinking tắt.")
         if model == OTHER_MODEL:
@@ -323,17 +429,26 @@ def main() -> None:
             except UploadError as e:
                 st.error(str(e))
 
+    previews = {}
     for root, rel in jobs:                                     # preview before analysing
         with st.expander(f"Xem trước dữ liệu: {rel}", expanded=len(jobs) == 1):
             p = root / rel
             try:
-                show_preview(st, cached_preview(str(p), p.stat().st_mtime))
+                previews[rel] = cached_preview(str(p), p.stat().st_mtime)
+                show_preview(st, previews[rel])
             except DataLoadError as e:
                 st.error(f"Không đọc được file: {e}")
 
-    prompt = st.text_area("Yêu cầu phân tích của bạn (tuỳ chọn)", key="user_prompt", max_chars=open_mode.MAX_USER_PROMPT,
+    if jobs:
+        suggestion = suggest_prompt(previews.get(jobs[0][1])) if len(jobs) == 1 else MULTI_FILE_PROMPT
+        autofill_prompt(st.session_state, tuple(str(r / rel) for r, rel in jobs), suggestion)
+        if suggestion and st.button("Dùng lại prompt gợi ý", key="reset_prompt",
+                                    help="Thay nội dung ô bên dưới bằng prompt gợi ý từ dữ liệu."):
+            st.session_state["user_prompt"] = suggestion
+    prompt = st.text_area("Yêu cầu phân tích của bạn (tuỳ chọn)", key="user_prompt", max_chars=open_mode.MAX_USER_PROMPT, height=170,
                           placeholder="Ví dụ: So sánh tỉ lệ sống sót theo giới tính và hạng vé; vẽ biểu đồ cho kết quả đó.",
-                          help="Agent vẫn làm EDA tổng quát, rồi làm thêm yêu cầu này và trả lời trong mục 7 của báo cáo.")
+                          help="Tự điền gợi ý từ dữ liệu khi chọn file; sửa hoặc xoá tuỳ ý. Agent vẫn làm EDA tổng quát, rồi làm thêm "
+                               "yêu cầu này và trả lời trong mục 7 của báo cáo.")
     if st.button("Phân tích", type="primary", disabled=url is None or not jobs):
         llm = OllamaClient(cfg)
         results = []
