@@ -31,10 +31,25 @@ Qwen3.x mặc định viết một đoạn suy nghĩ dài trước khi trả l�
 4. Mỗi lần đổi model, Ollama phải nạp lại model (`OLLAMA_MAX_LOADED_MODELS=1`), mất khoảng 0,5-2 phút ở lượt gọi đầu.
 5. Giới hạn của Kaggle: 12 giờ mỗi phiên, khoảng 30 giờ GPU mỗi tuần. Pull model 23 GB mất vài phút và tốn dung lượng đĩa của phiên.
 
+### Chạy thí nghiệm so sánh bằng một lệnh: `eval/run_model_compare.ps1`
+Điều kiện: Docker Desktop đang chạy, notebook Kaggle đang chạy và đã pull model (ô 1: `EXTRA_MODELS = ["qwen3.6:35b-a3b"]`).
+```powershell
+$env:EDA_OLLAMA_URL = "https://xxxx.trycloudflare.com"
+powershell -ExecutionPolicy Bypass -File eval\run_model_compare.ps1 -Model qwen3.6:35b-a3b -Tag q36
+```
+Script làm đúng các cấu hình đã đánh giá, chỉ đổi model:
+- `q36-full-s42`, `q36-full-s43`, `q36-full-s44`: 36 task, cấu hình full (như `abl-full-*`), seed 42/43/44, tự chấm điểm;
+- `q36-open-s42`: open mode trên 6 dataset, chỉ bật `open_guard_lite` (như `open-lite-s42`), có báo cáo HTML;
+- `runs/_compare/q36-vs-qwen25/compare.md`: so với 3 run full của qwen2.5-coder:14b (pass rate, số bước, token, so cặp theo task).
+
+Mất tunnel giữa chừng thì chạy lại đúng lệnh đó: task đã xong được bỏ qua. Thêm `-SkipOpen` nếu chỉ cần 36 task.
+Thời gian: với qwen2.5-coder:14b mỗi run 36 task mất khoảng 20 phút và open mode 6 dataset khoảng 20 phút, nên cả thí nghiệm khoảng 1,5 giờ GPU cộng thời gian pull model. Model mới nhanh hay chậm hơn thì phải đo; app và log đều ghi token/s.
+Sau đó, nếu muốn so cả độ đúng của báo cáo, factcheck các báo cáo open mode như `eval/OPEN_FACTCHECK_lite_s42.md`.
+
 ## 5. Khuyến nghị
 - **Giữ `qwen2.5-coder:14b` làm mặc định** cho luận văn: mọi số đo (pass rate, factcheck 16%, ablation) đều làm với model này. Đổi model là đổi thí nghiệm, và các con số cũ không còn áp dụng.
-- Nếu muốn nâng cấp, làm thành **một thí nghiệm so sánh riêng** (khuyến nghị `qwen3.6:35b-a3b`):
-  chạy cùng bộ task với cùng seed (`eval/run_eval.py`, `EDA_MODEL=qwen3.6:35b-a3b`; experiment hash tự khác nên không ghi đè run cũ), cộng thêm open mode trên 6 dataset, rồi so pass rate, số bước, token/s, tổng thời gian và factcheck.
+- Nếu muốn nâng cấp, làm thành **một thí nghiệm so sánh riêng** (khuyến nghị `qwen3.6:35b-a3b`), bằng script ở mục 4:
+  cùng bộ task, cùng seed, experiment hash tự khác nên không ghi đè run cũ; so pass rate, số bước, token/s, tổng thời gian và factcheck.
   Chỉ đổi mặc định khi model mới **tốt hơn hoặc bằng** trên cả độ đúng lẫn thời gian.
 - Prompt được viết và chỉnh cho Qwen2.5; model mới có thể cần chỉnh lại (định dạng FINAL, lỗi lặp). Phải đo, không suy ra trước được.
 - App hiện cảnh báo khi chọn model khác model đã đánh giá.
