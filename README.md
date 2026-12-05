@@ -98,6 +98,12 @@ docker build -t eda-sandbox:1.1-stats -f sandbox/Dockerfile.demo .    # chỉ ch
 - **Dữ liệu:** chọn thư mục (mặc định `demo_data/`, 7 chủ đề, 11 file) hoặc tải một file lên; xem trước dòng đầu,
   thông tin cột (kiểu, thiếu, số giá trị khác nhau) và thống kê cột số.
 - **Yêu cầu phân tích** (tuỳ chọn): agent vẫn làm EDA tổng quát rồi trả lời thêm yêu cầu ở mục 7 của báo cáo.
+- **Hỏi nhanh** (chọn ở "Chế độ"): một câu hỏi trên một file, agent viết code tính ra câu trả lời ngắn (biến `answer`,
+  hiện thành bảng nếu là danh sách bản ghi), không viết báo cáo. Dùng đúng vòng agent đã đánh giá (`agent.run_spec`,
+  như `agent.py --file --question`), không bật các chế độ demo; mỗi câu hỏi một sandbox mới, chưa nhớ câu trước.
+  Run lưu ở `runs/ask-*`.
+- **File agent đã tạo:** mọi file trong `/output` của sandbox (biểu đồ `.html`, file agent xuất như `clean.csv`) có nút
+  tải, ở cả hai chế độ.
 - **Trong lúc chạy:** tiến độ từng bước (thời gian LLM, token, token/s, thời gian chạy code).
 - **Kết quả:** báo cáo HTML (biểu đồ Plotly, phụ lục số liệu tự tính), tải HTML/Markdown, bảng thời gian và tốc độ.
 - **Code agent đã chạy:** xem lại từng bước code (kèm output) và tải về dạng notebook `.ipynb`. Bước lỗi thành ghi chú;

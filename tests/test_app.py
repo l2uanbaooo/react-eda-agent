@@ -1,5 +1,6 @@
 """app.py: upload handling (save_upload + analyze_file, as the page does) end to end with a scripted LLM
 (subprocess sandbox): it must call exactly open_mode.run_open + report.build_open_report."""
+import json
 import re
 import sys
 from pathlib import Path
@@ -331,3 +332,68 @@ def test_sandbox_image_uses_the_demo_image_only_when_built_and_docker():
     assert APP.sandbox_image(cfg, exists=lambda img: False) == "eda-sandbox:1.1"      # not built: evaluated image
     sub = load_config(env={}, sandbox_mode="subprocess")
     assert APP.sandbox_image(sub, exists=lambda img: True) == sub.docker_image
+
+
+# --------------------------------------------------------------------------
+# quick question (evaluated agent loop) and files written to /output
+# --------------------------------------------------------------------------
+def test_ask_question_uses_the_evaluated_loop_and_offers_exported_files(tmp_path):
+    import prompts as P
+    cfg = load_config(env={}, sandbox_mode="subprocess", step_timeout_s=10, hard_timeout_grace_s=6,
+                      runs_dir=str(tmp_path / "runs"))
+    llm = PathAwareLLM([
+        "```python\ndf = load_data({DATA})\nm = df.groupby('city')['sales'].mean().round(1).to_dict()\n"
+        "df.to_csv(OUTPUT_DIR + '/clean.csv', index=False)\n"
+        "save_fig(px.bar(df, x='city', y='sales'), 'by_city')\nanswer = m\nprint(answer)\n```",
+        "FINAL: Hanoi averages 20.0.",
+        "FINAL: Hanoi averages 20.0.",                    # a second FINAL if the self-check asks for one
+    ])
+    folder, fname = APP.save_upload("s.csv", b"city,sales\nHanoi,10\nHue,20\nHanoi,30\n", Path(cfg.runs_dir) / "_uploads")
+    out = APP.ask_question(folder, fname, cfg, llm, "  Trung bình sales theo city?  ")
+    assert out["status"] == "final" and out["answer_found"]
+    assert out["answer"] == {"Hanoi": 20.0, "Hue": 20.0} and out["question"] == "Trung bình sales theo city?"
+    assert out["run_dir"].name.startswith("ask-") and out["log_path"].is_file()
+    # same system prompt as the evaluated agent; the answer format is the CLI default; no demo flags
+    assert llm.calls[0][0]["content"] == P.system_prompt(cfg.sandbox_default_sheet)
+    assert APP.QUICK_ANSWER_FORMAT in llm.calls[0][1]["content"]
+    man = json.loads((out["run_dir"] / "manifest.json").read_text(encoding="utf-8"))
+    assert "open_guard_lite" not in json.dumps({k: v for k, v in man.items() if v is True})
+    names = [p.name for p in APP.output_files(out["out_dir"])]
+    assert names == ["by_city.html", "clean.csv"]                  # chart once (.html), its .json twin skipped
+    with pytest.raises(APP.UploadError):
+        APP.ask_question(folder, fname, cfg, llm, "   ")
+
+
+def test_output_files_skips_links_big_files_and_missing_dirs(tmp_path):
+    assert APP.output_files(None) == [] and APP.output_files(tmp_path / "nope") == []
+    (tmp_path / "a.csv").write_text("x\n1\n", encoding="utf-8")
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "t.xlsx").write_bytes(b"PK")
+    (tmp_path / "fig.json").write_text("{}", encoding="utf-8")       # no .html twin: kept
+    outside = tmp_path.parent / f"{tmp_path.name}_secret.txt"
+    outside.write_text("secret", encoding="utf-8")
+    try:
+        (tmp_path / "link.txt").symlink_to(outside)
+    except OSError:
+        pass                                                          # no symlink rights on this machine
+    assert [p.relative_to(tmp_path).as_posix() for p in APP.output_files(tmp_path)] == ["a.csv", "fig.json", "sub/t.xlsx"]
+
+
+def test_mode_switch_shows_the_question_box():
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
+    assert not at.exception and at.radio(key="mode").value == APP.MODE_REPORT
+    at.radio(key="mode").set_value(APP.MODE_ASK).run()
+    assert not at.exception
+    assert at.text_area(key="ask_question") is not None
+    assert [b.label for b in at.button if b.label == "Hỏi"] == ["Hỏi"]
+    assert not [b for b in at.button if b.label == "Phân tích"]
+
+
+def test_answer_table_only_for_flat_records():
+    recs = [{"sex": "female", "rate": 0.97}, {"sex": "male", "rate": 0.19}]
+    assert APP.answer_table(recs) == recs
+    assert APP.answer_table({"a": 1, "b": 2.5}) == [{"mục": "a", "giá trị": 1}, {"mục": "b", "giá trị": 2.5}]
+    for other in (5, "x", {"a": 1}, {"a": [1, 2], "b": 1}, [1, 2], [{"a": {"b": 1}}], []):
+        assert APP.answer_table(other) is None

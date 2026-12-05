@@ -9,6 +9,7 @@ open_mode.run_open() and report.build_open_report() (the functions used for the 
 """
 from __future__ import annotations
 
+import json
 import re
 import sys
 import time
@@ -21,6 +22,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import notebook  # noqa: E402
+from agent import TaskSpec, run_spec  # noqa: E402
 import open_mode  # noqa: E402
 import report  # noqa: E402
 from config import load_config  # noqa: E402
@@ -162,7 +164,105 @@ def analyze_file(folder: Path, rel: str, cfg, llm, user_prompt: str | None = Non
         out["report_md_path"] = run_dir / "open" / res["name"] / "report_agent.md"
     else:
         out["error"] = p2.get("error") or p2.get("skipped") or "không viết được báo cáo"
+    out["out_dir"] = run_dir / res["outputs"] if res.get("outputs") else None
     return out
+
+
+# ----------------------------------------------------------------------------
+# Quick question: the evaluated agent loop as is (agent.run_spec, the path of `agent.py --file --question`)
+# ----------------------------------------------------------------------------
+QUICK_ANSWER_FORMAT = "a JSON-compatible value"    # the agent CLI's default --answer-format
+MAX_QUESTION = 1000
+
+
+def ask_question(folder: Path, rel: str, cfg, llm, question: str, on_event=None) -> dict:
+    """One question on one file -> short answer computed by code. No DEMO_OVERRIDES and no report writer:
+    the configuration is the evaluated one (plus model / token limits / image chosen in the sidebar)."""
+    question = (question or "").strip()[:MAX_QUESTION]
+    if not question:
+        raise UploadError("Hãy nhập câu hỏi.")
+    run_dir = Path(cfg.runs_dir) / f"ask-{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
+    ucfg = cfg.replace(datasets_dir=str(folder))
+    open_mode.prepare_manifest(run_dir, ucfg)
+    spec = TaskSpec(open_mode.slug(rel), question, rel, QUICK_ANSWER_FORMAT)
+    res, log_path, out_dir = run_spec(ucfg, llm, spec, run_dir, on_event=on_event)
+    return {"question": question, "file": rel, "data_dir": folder, "run_dir": run_dir, "log_path": log_path,
+            "out_dir": out_dir, "status": res.status, "answer_found": res.answer_found, "answer": res.answer,
+            "final_text": res.final_text, "steps": res.steps, "max_steps": ucfg.max_steps, "n_exec": res.n_exec,
+            "n_exec_errors": res.n_exec_errors, "duration_s": res.duration_s, "error": res.error}
+
+
+# ----------------------------------------------------------------------------
+# Files the agent wrote to /output (charts from save_fig, exported tables, ...)
+# ----------------------------------------------------------------------------
+MAX_DOWNLOAD_MB = 50
+MIME = {".csv": "text/csv", ".tsv": "text/tab-separated-values", ".txt": "text/plain", ".md": "text/markdown",
+        ".html": "text/html", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml",
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ".parquet": "application/octet-stream"}
+
+
+def output_files(out_dir) -> list[Path]:
+    """Regular files under out_dir (no links, nothing outside it, at most MAX_DOWNLOAD_MB each).
+    A chart saved by save_fig is offered once, as its .html; its .json twin is skipped."""
+    if not out_dir or not Path(out_dir).is_dir():
+        return []
+    base = Path(out_dir).resolve()
+    files = []
+    for p in sorted(Path(out_dir).rglob("*")):
+        if p.is_symlink() or not p.is_file():
+            continue
+        try:
+            p.resolve().relative_to(base)
+        except ValueError:
+            continue
+        if p.stat().st_size <= MAX_DOWNLOAD_MB * 1024 * 1024:
+            files.append(p)
+    html = {p.with_suffix("") for p in files if p.suffix.lower() == ".html"}
+    return [p for p in files if not (p.suffix.lower() == ".json" and p.with_suffix("") in html)]
+
+
+def show_outputs(st, out_dir, key: str) -> None:
+    files = output_files(out_dir)
+    if not files:
+        return
+    with st.expander(f"File agent đã tạo ({len(files)}): biểu đồ (.html) và dữ liệu xuất ra", expanded=False):
+        for i, p in enumerate(files):
+            rel = p.relative_to(out_dir).as_posix()
+            st.download_button(f"Tải {rel} ({p.stat().st_size / 1024:.1f} KB)", p.read_bytes(), file_name=p.name,
+                               mime=MIME.get(p.suffix.lower(), "application/octet-stream"), key=f"dl_out_{key}_{i}")
+
+
+def answer_table(answer) -> list[dict] | None:
+    """Rows to show as a table: a list of records, or a flat dict of scalars; None = show as JSON."""
+    scalar = (str, int, float, bool, type(None))
+    if (isinstance(answer, list) and answer and all(isinstance(r, dict) for r in answer)
+            and all(isinstance(v, scalar) for r in answer for v in r.values())):
+        return answer
+    if isinstance(answer, dict) and len(answer) > 1 and all(isinstance(v, scalar) for v in answer.values()):
+        return [{"mục": str(k), "giá trị": v} for k, v in answer.items()]
+    return None
+
+
+def show_answer(st, out: dict, key: str) -> None:
+    st.markdown(f"**Hỏi** ({out['file']}): {out['question']}")
+    if out["status"] == "final" and out["answer_found"]:
+        st.success("Trả lời (giá trị `answer` do code tính):")
+        rows = answer_table(out["answer"])
+        if rows is not None:
+            st.dataframe(rows, width="stretch", hide_index=True)
+        else:
+            st.code(json.dumps(out["answer"], ensure_ascii=False, indent=1, default=str), language="json")
+    elif out["status"] == "final":
+        st.warning("Agent kết thúc nhưng không đặt biến `answer`; chỉ có lời giải thích bên dưới.")
+    else:
+        st.error(f"Chưa trả lời được (trạng thái {out['status']}" + (f": {out['error']}" if out["error"] else "") + ").")
+    if out["final_text"]:
+        st.markdown(f"> {out['final_text']}")
+    st.caption(f"{out['steps']}/{out['max_steps']} bước, {out['n_exec']} lần chạy code ({out['n_exec_errors']} lỗi), "
+               f"{out['duration_s']:.0f}s. Kiểm tra code bên dưới trước khi dùng con số.")
+    show_code(st, out, key)
+    show_outputs(st, out.get("out_dir"), key)
 
 
 def progress_line(rec: dict, elapsed_s: float) -> str | None:
@@ -394,6 +494,7 @@ def show_result(st, out: dict, key: str) -> None:
     if p2.get("cjk_flag"):
         st.warning(f"Báo cáo còn {p2['cjk_chars']} ký tự CJK chưa thay được (ví dụ: {p2['cjk_sample']}).")
     show_code(st, out, key)
+    show_outputs(st, out.get("out_dir"), key)
     if out["error"]:
         st.error(f"Không có báo cáo: {out['error']}")
         return
@@ -403,6 +504,37 @@ def show_result(st, out: dict, key: str) -> None:
                        mime="text/html", key=f"dl_html_{key}")
     st.download_button("Tải báo cáo Markdown", out["report_md_path"].read_text(encoding="utf-8"),
                        file_name=f"report_{Path(out['file']).stem}.md", mime="text/markdown", key=f"dl_md_{key}")
+
+
+MODE_REPORT, MODE_ASK = "Báo cáo EDA", "Hỏi nhanh"
+MAX_ASK_HISTORY = 20
+
+
+def ask_panel(st, jobs: list, cfg, can_run: bool, make_llm) -> None:
+    """Quick questions on ONE file; answers of this browser session are kept, newest first."""
+    if len(jobs) > 1:
+        st.info(f"Hỏi nhanh dùng một file: đang hỏi trên {jobs[0][1]}. Bỏ chọn các file khác nếu muốn hỏi file khác.")
+    question = st.text_area("Câu hỏi về dữ liệu", key="ask_question", max_chars=MAX_QUESTION, height=90,
+                            placeholder="Ví dụ: Doanh thu trung bình mỗi tháng của từng khu vực là bao nhiêu? "
+                                        "Hoặc: làm sạch dữ liệu rồi lưu ra file clean.csv để tải về.",
+                            help="Mỗi câu hỏi chạy riêng (sandbox mới, chưa nhớ câu trước). Muốn có file để tải, "
+                                 "hãy nói rõ trong câu hỏi, ví dụ 'lưu ra file clean.csv'.")
+    if st.button("Hỏi", type="primary", disabled=not can_run or not jobs or not question.strip()):
+        root, rel = jobs[0]
+        with st.status(f"Đang trả lời trên {rel} với {cfg.model}...", expanded=True) as box:
+            line, t_start = st.empty(), time.perf_counter()
+
+            def on_event(rec):
+                text = progress_line(rec, time.perf_counter() - t_start)
+                if text:
+                    line.write(text)
+            out = ask_question(root, rel, cfg, make_llm(), question, on_event=on_event)
+            box.update(label=f"{rel}: {out['status']}, {time.perf_counter() - t_start:.0f}s",
+                       state="complete" if out["status"] == "final" else "error", expanded=False)
+        st.session_state["ask_results"] = ([out] + (st.session_state.get("ask_results") or []))[:MAX_ASK_HISTORY]
+    for i, out in enumerate(st.session_state.get("ask_results") or []):
+        with st.container(border=True):
+            show_answer(st, out, f"ask{i}_{out['run_dir'].name}")
 
 
 def main() -> None:
@@ -508,6 +640,12 @@ def main() -> None:
             except DataLoadError as e:
                 st.error(f"Không đọc được file: {e}")
 
+    mode = st.radio("Chế độ", [MODE_REPORT, MODE_ASK], horizontal=True, key="mode",
+                    help="Báo cáo EDA: agent tự khám phá dữ liệu rồi viết báo cáo 7 mục. Hỏi nhanh: một câu hỏi, "
+                         "agent viết code tính ra câu trả lời ngắn, không viết báo cáo.")
+    if mode == MODE_ASK:
+        ask_panel(st, jobs, cfg, url is not None, lambda: OllamaClient(cfg))
+        return
     if jobs:
         suggestion = suggest_prompt(previews.get(jobs[0][1])) if len(jobs) == 1 else MULTI_FILE_PROMPT
         autofill_prompt(st.session_state, tuple(str(r / rel) for r, rel in jobs), suggestion)
