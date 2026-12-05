@@ -27,7 +27,7 @@ _TYPES = {"str": str, "int": int, "float": float, "bool": bool}
 # Fields that never change what the agent does (where things are / how to reach them).
 INFRA_FIELDS = {"ollama_url", "datasets_dir", "runs_dir", "llm_connect_timeout_s", "llm_read_timeout_s",
                 "llm_max_retries", "llm_backoff_base_s", "sandbox_start_timeout_s",
-                "eval_outage_wait_s", "eval_outage_checks"}
+                "eval_outage_wait_s", "eval_outage_checks", "chat_idle_minutes"}
 
 
 @dataclass(frozen=True)
@@ -106,6 +106,13 @@ class Config:
     open_guard_lite: bool = False
     guard_min_ok_steps: int = 4            # successful code executions before FINAL is accepted
     guard_min_figures: int = 2             # charts saved with save_fig before FINAL is accepted
+
+    # ---- Chat (app only): follow-up questions on ONE persistent sandbox session (chat.py) ----
+    # Each message runs the unchanged agent loop; only its task text carries the earlier turns and the variables in
+    # memory (prompts.CHAT_*). Default OFF = every evaluated run; app.py turns it on. Not evaluated.
+    chat_mode: bool = False
+    chat_max_steps: int = 6                # agent steps per message
+    chat_idle_minutes: float = 15.0        # a session idle this long is closed (its container stopped)
 
     # ---- Eval runner (GD5) ----
     eval_outage_wait_s: float = 60.0       # after an LLM outage: wait, then health-check

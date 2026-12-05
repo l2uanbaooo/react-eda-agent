@@ -102,6 +102,15 @@ docker build -t eda-sandbox:1.1-stats -f sandbox/Dockerfile.demo .    # chỉ ch
   hiện thành bảng nếu là danh sách bản ghi), không viết báo cáo. Dùng đúng vòng agent đã đánh giá (`agent.run_spec`,
   như `agent.py --file --question`), không bật các chế độ demo; mỗi câu hỏi một sandbox mới, chưa nhớ câu trước.
   Run lưu ở `runs/ask-*`.
+- **Trò chuyện** (chọn ở "Chế độ", hoặc nút "Hỏi tiếp trong Trò chuyện" dưới báo cáo / câu hỏi nhanh): nhiều câu
+  hỏi trên CÙNG một phiên Python (một container), câu sau dùng lại biến của câu trước (ví dụ `df_clean`). Mỗi câu chạy
+  vòng agent như cũ, tối đa `chat_max_steps` = 6 bước; chỉ nội dung câu hỏi khác: các câu trước kèm câu trả lời rút gọn
+  và danh sách biến đang có (`prompts.chat_question`), không gửi lại toàn bộ lịch sử. Báo cáo / câu hỏi nhanh trước đó
+  của cùng file được đưa vào làm ngữ cảnh (biến của chúng không còn). Biểu đồ hiện ngay trong khung chat, file CSV
+  agent xuất có xem trước và nút tải; số trong câu trả lời không khớp số nào code đã in thì được tô vàng.
+  Agent chạy ở thread nền: nút **Dừng** dừng agent ở lượt gọi LLM kế tiếp, tắt code đang chạy và container (phiên
+  kết thúc, biến mất). Phiên rảnh quá `chat_idle_minutes` = 15 phút tự đóng. Cờ `chat_mode` mặc định tắt, chỉ app bật;
+  chế độ này **chưa được đánh giá**. Log từng câu: `runs/chat-*/logs/turnNN.jsonl`.
 - **File agent đã tạo:** mọi file trong `/output` của sandbox (biểu đồ `.html`, file agent xuất như `clean.csv`) có nút
   tải, ở cả hai chế độ.
 - **Trong lúc chạy:** tiến độ từng bước (thời gian LLM, token, token/s, thời gian chạy code).

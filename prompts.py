@@ -201,6 +201,44 @@ def history_summary(lines: list[str]) -> str:
 
 
 # ----------------------------------------------------------------------------
+# Chat (config.chat_mode, app only, not evaluated): the TASK text of one message in a
+# conversation. The agent loop, system prompt and observations are the evaluated ones.
+# ----------------------------------------------------------------------------
+CHAT_ANSWER_FORMAT = ("a JSON-compatible value with the result of the NEW message (a number, a short dict, or a list "
+                      "of records for a table)")
+# Revised after the first live chat (qwen3.6, titanic, message 3): the model read OUTPUT_DIR as an environment
+# variable, wrote to /tmp/output (not offered to the user) and skipped the chart part of the message.
+CHAT_EXTRA = ("Do every part the message asks for (numbers, chart, file). Write the FINAL: text in Vietnamese, "
+              "quoting the key numbers exactly as your code printed them. A chart: build it with plotly and save it "
+              "with save_fig(fig, 'name'). A file for the user: write it into the folder held by the Python variable "
+              "OUTPUT_DIR, which already exists in the session (not an environment variable), e.g. "
+              "df.to_csv(OUTPUT_DIR + '/name.csv', index=False). Never write into the data folder (read-only).")
+CHAT_TEMPLATE = """This is message {turn} of a conversation with a user about the data file below. The Python session is the SAME one as in the earlier messages: the variables listed below still exist, so reuse them instead of reloading or recomputing.
+{history}
+{variables}
+NEW MESSAGE FROM THE USER (answer only this one, in as few steps as possible): {message}
+If the message refers to something earlier ("that chart", "the cleaned data", "do the same for ..."), use the matching variable or redo that step."""
+
+
+def chat_question(turn: int, message: str, history: list[tuple[str, str, bool]], variables: list[str]) -> str:
+    """history: (user message, short answer, in_memory) oldest first; in_memory=False for context that
+    came from an earlier separate run (report / quick question), whose variables do not exist here."""
+    if history:
+        lines = ["EARLIER MESSAGES (oldest first; answers shortened):"]
+        for i, (q, a, in_memory) in enumerate(history, 1):
+            note = "" if in_memory else " [from a separate earlier run: its variables are NOT in memory]"
+            lines += [f"Q{i}{note}: {q}", f"A{i}: {a}"]
+        hist = "\n".join(lines)
+    else:
+        hist = "EARLIER MESSAGES: none."
+    if variables:
+        var = "VARIABLES IN MEMORY (created by earlier messages):\n" + "\n".join(f"- {v}" for v in variables)
+    else:
+        var = "VARIABLES IN MEMORY: none yet (load the data with load_data)."
+    return CHAT_TEMPLATE.format(turn=turn, history=hist, variables=var, message=message)
+
+
+# ----------------------------------------------------------------------------
 # Open mode (GD7): only a file is given. Phase 1 = the normal ReAct loop with
 # this EDA task; phase 2 = ONE LLM call that writes the report (no code run).
 # Fixed before the first open-mode run (eval/judge_rubric.md); do not tune.

@@ -397,3 +397,33 @@ def test_answer_table_only_for_flat_records():
     assert APP.answer_table({"a": 1, "b": 2.5}) == [{"mục": "a", "giá trị": 1}, {"mục": "b", "giá trị": 2.5}]
     for other in (5, "x", {"a": 1}, {"a": [1, 2], "b": 1}, [1, 2], [{"a": {"b": 1}}], []):
         assert APP.answer_table(other) is None
+
+
+# --------------------------------------------------------------------------
+# chat mode (app side; chat.py itself: tests/test_chat.py)
+# --------------------------------------------------------------------------
+def test_chat_seed_uses_report_and_quick_answers_of_the_same_file(tmp_path):
+    md = tmp_path / "r.md"
+    md.write_text("## 1. Tổng quan\nx\n## 7. Kết luận\nDoanh thu   tăng 12%.\n", encoding="utf-8")
+    state = {"results": [{"file": "a.csv", "report_md_path": md}, {"file": "b.csv", "report_md_path": md}],
+             "ask_results": [{"file": "a.csv", "status": "final", "question": "q2", "final_text": "t2",
+                              "answer_found": True, "answer": {"n": 2}},
+                             {"file": "a.csv", "status": "max_steps", "question": "bad", "final_text": "",
+                              "answer_found": False, "answer": None}]}
+    seed = APP.chat_seed(state, "a.csv")
+    assert seed[0] == ("(báo cáo EDA tự động của file này: phát hiện chính)", "Kết luận Doanh thu tăng 12%.")
+    assert seed[1] == ("q2", 't2 | answer = {"n": 2}') and len(seed) == 2
+    assert APP.chat_seed({}, "a.csv") == []
+    st = {}
+    APP.go_chat(st)
+    assert st["mode"] == APP.MODE_CHAT
+
+
+def test_chat_mode_shows_the_chat_box_and_turns_the_flag_on_only_there():
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
+    at.radio(key="mode").set_value(APP.MODE_CHAT).run()
+    assert not at.exception
+    assert len(at.chat_input) == 1 and [b.label for b in at.button if b.label == "Phiên mới"] == ["Phiên mới"]
+    assert APP.CHAT_OVERRIDES == {"chat_mode": True} and "chat_mode" not in APP.DEMO_OVERRIDES

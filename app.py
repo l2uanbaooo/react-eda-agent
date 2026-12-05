@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import chat  # noqa: E402
 import notebook  # noqa: E402
 from agent import TaskSpec, run_spec  # noqa: E402
 import open_mode  # noqa: E402
@@ -263,6 +264,8 @@ def show_answer(st, out: dict, key: str) -> None:
                f"{out['duration_s']:.0f}s. Kiểm tra code bên dưới trước khi dùng con số.")
     show_code(st, out, key)
     show_outputs(st, out.get("out_dir"), key)
+    st.button("Hỏi tiếp trong Trò chuyện", key=f"go_chat_{key}", on_click=go_chat, args=(st.session_state,),
+              help="Mở chế độ Trò chuyện trên file này; câu đầu kèm kết quả này làm ngữ cảnh.")
 
 
 def progress_line(rec: dict, elapsed_s: float) -> str | None:
@@ -495,6 +498,8 @@ def show_result(st, out: dict, key: str) -> None:
         st.warning(f"Báo cáo còn {p2['cjk_chars']} ký tự CJK chưa thay được (ví dụ: {p2['cjk_sample']}).")
     show_code(st, out, key)
     show_outputs(st, out.get("out_dir"), key)
+    st.button("Hỏi tiếp trong Trò chuyện", key=f"go_chat_{key}", on_click=go_chat, args=(st.session_state,),
+              help="Mở chế độ Trò chuyện trên file này; câu đầu kèm kết quả này làm ngữ cảnh.")
     if out["error"]:
         st.error(f"Không có báo cáo: {out['error']}")
         return
@@ -506,7 +511,141 @@ def show_result(st, out: dict, key: str) -> None:
                        file_name=f"report_{Path(out['file']).stem}.md", mime="text/markdown", key=f"dl_md_{key}")
 
 
-MODE_REPORT, MODE_ASK = "Báo cáo EDA", "Hỏi nhanh"
+MODE_REPORT, MODE_ASK, MODE_CHAT = "Báo cáo EDA", "Hỏi nhanh", "Trò chuyện"
+CHAT_OVERRIDES = {"chat_mode": True}
+CHAT_SEED_MAX = 3                 # earlier report / quick answers of the same file given to a new chat as context
+CHAT_SEED_CHARS = 800
+PREVIEW_ROWS = 200
+
+
+def go_chat(state) -> None:
+    """Button callback: switch the page to the chat mode (before the radio is drawn)."""
+    state["mode"] = MODE_CHAT
+
+
+def chat_seed(state, rel: str) -> list[tuple[str, str]]:
+    """Context for a NEW chat on `rel`: the last report and quick answers of this file in this browser session."""
+    seed = []
+    for out in state.get("results") or []:
+        md = out.get("report_md_path")
+        if out.get("file") == rel and md and Path(md).is_file():
+            text = Path(md).read_text(encoding="utf-8")
+            sec7 = text.split("## 7.", 1)[-1] if "## 7." in text else text
+            seed.append(("(báo cáo EDA tự động của file này: phát hiện chính)", " ".join(sec7.split())[:CHAT_SEED_CHARS]))
+    for out in reversed(state.get("ask_results") or []):          # stored newest first
+        if out.get("file") == rel and out.get("status") == "final":
+            a = out.get("final_text") or ""
+            if out.get("answer_found"):
+                a += " | answer = " + json.dumps(out["answer"], ensure_ascii=False, default=str)
+            seed.append((out["question"], " ".join(a.split())[:CHAT_SEED_CHARS]))
+    return seed[-CHAT_SEED_MAX:]
+
+
+def show_turn(st, s, t, key: str) -> None:
+    with st.chat_message("user"):
+        st.text(t.message)
+    with st.chat_message("assistant"):
+        if t.status == "running":
+            st.caption("Đang xử lý...")
+            return
+        if t.final_text:
+            body, n = chat.highlight_html(t.final_text, (t.grounding or {}).get("ungrounded_tokens") or [])
+            st.markdown(body, unsafe_allow_html=True)
+            if n:
+                st.caption(f"{n} con số tô vàng không khớp số nào code đã in trong phiên: cần kiểm tra "
+                           "(không có nghĩa là sai).")
+        if t.status == "stopped":
+            st.warning("Đã dừng theo yêu cầu. Phiên đã kết thúc, các biến trong bộ nhớ đã mất.")
+        elif t.status != "final":
+            st.error(f"Chưa trả lời được (trạng thái {t.status}" + (f": {t.error}" if t.error else "") + ").")
+        if t.answer_found:
+            rows = answer_table(t.answer)
+            if rows is not None:
+                st.dataframe(rows, width="stretch", hide_index=True)
+            elif not isinstance(t.answer, (int, float, str, bool)):
+                st.code(json.dumps(t.answer, ensure_ascii=False, indent=1, default=str), language="json")
+        for i, p in enumerate(t.figures):
+            try:
+                import plotly.io as pio
+                st.plotly_chart(pio.from_json(p.read_text(encoding="utf-8")), key=f"fig_{key}_{i}")
+            except (OSError, ValueError) as e:
+                st.caption(f"Không hiện được biểu đồ {p.name}: {e}")
+        for i, p in enumerate(t.files):
+            if p.is_symlink() or not p.is_file() or p.stat().st_size > MAX_DOWNLOAD_MB * 1024 * 1024:
+                continue
+            if p.suffix.lower() in (".csv", ".tsv"):
+                try:
+                    import pandas as pd
+                    st.dataframe(pd.read_csv(p, nrows=PREVIEW_ROWS, sep="\t" if p.suffix.lower() == ".tsv" else ","),
+                                 width="stretch")
+                except Exception as e:                                   # noqa: BLE001 - preview only
+                    st.caption(f"Không xem trước được {p.name}: {e}")
+            st.download_button(f"Tải {p.name} ({p.stat().st_size / 1024:.1f} KB)", p.read_bytes(), file_name=p.name,
+                               mime=MIME.get(p.suffix.lower(), "application/octet-stream"), key=f"dl_chat_{key}_{i}")
+        st.caption(f"{t.steps} bước, {t.n_exec} lần chạy code ({t.n_exec_errors} lỗi), {t.duration_s:.0f}s.")
+        show_code(st, {"log_path": t.log_path, "data_dir": s.data_dir, "file": s.data_rel}, key)
+
+
+def chat_panel(st, jobs: list, cfg, can_run: bool, make_llm) -> None:
+    """Several messages on one sandbox session (chat.ChatSession). The agent runs in a thread; the page polls it."""
+    chat.start_reaper()
+    if not jobs:
+        st.info("Chọn một file dữ liệu để bắt đầu trò chuyện.")
+        return
+    if len(jobs) > 1:
+        st.info(f"Trò chuyện dùng một file: {jobs[0][1]}. Bỏ chọn các file khác nếu muốn dùng file khác.")
+    root, rel = jobs[0]
+    ccfg = cfg.replace(**CHAT_OVERRIDES)
+    key = (str(root / rel), ccfg.model, ccfg.ollama_url, ccfg.docker_image, ccfg.sandbox_mode, ccfg.chat_max_steps)
+    s = st.session_state.get("chat")
+    if s is not None and st.session_state.get("chat_key") != key and not s.is_running():
+        s.close()                                              # another file or setting: a new session next time
+        st.session_state["chat"] = s = None
+    c1, c2 = st.columns([3, 1])
+    c1.caption(f"Phiên Python giữ biến giữa các câu; mỗi câu tối đa {ccfg.chat_max_steps} bước. Phiên rảnh quá "
+               f"{ccfg.chat_idle_minutes:g} phút thì tự đóng. Chế độ này chưa được đánh giá.")
+    if c2.button("Phiên mới", key="chat_new", disabled=s is not None and s.is_running()):
+        if s is not None:
+            s.close()
+        st.session_state["chat"] = s = None
+    if s is None and chat_seed(st.session_state, rel):
+        st.caption("Câu đầu sẽ kèm ngữ cảnh từ báo cáo / câu hỏi nhanh trước đó của file này (biến của chúng không còn).")
+    if s is not None:
+        for t in s.turns:
+            show_turn(st, s, t, f"{s.id}_{t.n}")
+        if s.closed and not s.is_running():
+            st.info("Phiên đã đóng (đã dừng hoặc rảnh quá lâu). Gửi câu mới để mở phiên mới; biến cũ không còn.")
+    if s is not None and s.is_running():
+        @st.fragment(run_every=1.0)
+        def live():
+            if not s.is_running():
+                st.rerun()
+            t = s.turns[-1] if s.turns else None
+            for line in (t.progress[-3:] if t else []):
+                st.caption(line)
+            if st.button("Dừng", key="chat_stop", type="secondary"):
+                s.stop()
+                st.rerun()
+        live()
+        return
+    message = st.chat_input("Hỏi về dữ liệu (câu sau có thể dùng kết quả câu trước)", key="chat_input",
+                            disabled=not can_run, max_chars=chat.MAX_MESSAGE)
+    if message:
+        if s is None or s.closed:
+            try:
+                s = chat.ChatSession(ccfg, make_llm(), root, rel, seed=chat_seed(st.session_state, rel)).start()
+            except Exception as e:                                       # noqa: BLE001 - e.g. Docker not running
+                st.error(f"Không mở được phiên: {type(e).__name__}: {e}")
+                return
+            st.session_state["chat"], st.session_state["chat_key"] = s, key
+        t0 = time.perf_counter()
+
+        def on_event(turn, rec):
+            line = progress_line(rec, time.perf_counter() - t0)
+            if line:
+                turn.progress.append(line.replace("Pha 1, ", ""))
+        s.ask_async(message, on_event=on_event)
+        st.rerun()
 MAX_ASK_HISTORY = 20
 
 
@@ -640,11 +779,15 @@ def main() -> None:
             except DataLoadError as e:
                 st.error(f"Không đọc được file: {e}")
 
-    mode = st.radio("Chế độ", [MODE_REPORT, MODE_ASK], horizontal=True, key="mode",
+    mode = st.radio("Chế độ", [MODE_REPORT, MODE_ASK, MODE_CHAT], horizontal=True, key="mode",
                     help="Báo cáo EDA: agent tự khám phá dữ liệu rồi viết báo cáo 7 mục. Hỏi nhanh: một câu hỏi, "
-                         "agent viết code tính ra câu trả lời ngắn, không viết báo cáo.")
+                         "agent viết code tính ra câu trả lời ngắn, không viết báo cáo. Trò chuyện: hỏi nhiều lượt "
+                         "trên cùng một phiên Python, câu sau dùng lại biến của câu trước.")
     if mode == MODE_ASK:
         ask_panel(st, jobs, cfg, url is not None, lambda: OllamaClient(cfg))
+        return
+    if mode == MODE_CHAT:
+        chat_panel(st, jobs, cfg, url is not None, lambda: OllamaClient(cfg))
         return
     if jobs:
         suggestion = suggest_prompt(previews.get(jobs[0][1])) if len(jobs) == 1 else MULTI_FILE_PROMPT
