@@ -107,10 +107,33 @@ def test_streamlit_page_renders():
     at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
     assert not at.exception
     assert any("ReAct EDA Agent" in t.value for t in at.title)
-    # fixed warning, always shown, exact wording
-    assert APP.DEMO_WARNING == ("Báo cáo do model 14B viết; khoảng 16% khẳng định có thể sai, "
-                                "hãy kiểm tra số liệu trước khi dùng.")
-    assert any(w.value == APP.DEMO_WARNING for w in at.warning)
+    # warning always shown; the measured 16% only for the evaluated model, exact wording
+    assert APP.demo_warning("qwen2.5-coder:14b") == ("Báo cáo do model 14B viết; khoảng 16% khẳng định có thể sai, "
+                                                     "hãy kiểm tra số liệu trước khi dùng.")
+    model = at.selectbox(key="model").value
+    assert any(w.value == APP.demo_warning(model) for w in at.warning)
+    at.selectbox(key="model").set_value("qwen3.6:35b-a3b-coding").run()
+    assert not at.exception
+    shown = [w.value for w in at.warning if "Báo cáo do model" in w.value]
+    assert shown == [APP.demo_warning("qwen3.6:35b-a3b-coding")] and "chưa đo" in shown[0]
+
+
+def test_demo_warning_names_the_model_and_never_reuses_the_14b_figure():
+    for m in ("qwen3.6:35b-a3b-coding", "qwen3.5:9b", "llama3.1:8b"):
+        w = APP.demo_warning(m)
+        assert m in w and "chưa đo" in w and "14B viết" not in w
+
+
+def test_token_limits_only_change_thinking_models_and_keep_prompt_room():
+    cfg = load_config(env={})
+    assert (cfg.num_predict, cfg.num_ctx) == (1024, 8192)          # evaluated defaults untouched
+    assert APP.token_limits(cfg, "qwen2.5-coder:14b") == {"num_predict": 1024, "num_ctx": 8192}
+    assert APP.token_limits(cfg, "llama3.1:8b") == {"num_predict": 1024, "num_ctx": 8192}
+    q = APP.token_limits(cfg, "qwen3.6:35b-a3b-coding")
+    assert q == {"num_predict": 4096, "num_ctx": 11264}
+    assert cfg.replace(**q).prompt_char_budget() == cfg.prompt_char_budget()   # phase-1 prompt room unchanged
+    big = cfg.replace(num_predict=6000)
+    assert APP.token_limits(big, "qwen3.6:27b") == {"num_predict": 6000, "num_ctx": 8192}   # never lowered
 
 
 def test_demo_enables_all_post_hoc_flags_and_checks_pandas():

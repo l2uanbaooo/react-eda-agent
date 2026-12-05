@@ -25,6 +25,7 @@ import open_mode  # noqa: E402
 import report  # noqa: E402
 from config import load_config  # noqa: E402
 from data import FORMATS, DataLoadError, preview  # noqa: E402
+from llm import is_thinking_model  # noqa: E402
 
 SUPPORTED = tuple(sorted(FORMATS))                 # one list of formats everywhere (data.FORMATS)
 MAX_UPLOAD_MB = 50
@@ -36,9 +37,30 @@ PINNED_PANDAS = "2.2.3"          # requirements: pandas 3.x changes the string d
 # open_guard_lite met C1 and C3 on open-lite-s42 (eval/OPEN_FACTCHECK_lite_s42.md); open_guard stays OFF.
 DEMO_OVERRIDES = {"open_guard_lite": True, "open_guard": False, "error_hint_v2": True,
                   "report_writer_v2": True, "open_guard_v2": True, "data_guard": True}
-# Fixed warning shown on every page (share from eval/OPEN_FACTCHECK_lite_s42.md: 7/43 claims wrong or fabricated)
-DEMO_WARNING = ("Báo cáo do model 14B viết; khoảng 16% khẳng định có thể sai, "
+# Warning shown on every page. The share is measured for the evaluated model only
+# (eval/OPEN_FACTCHECK_lite_s42.md: 7/43 claims wrong or fabricated); for any other model it is not measured.
+EVALUATED_MODEL = "qwen2.5-coder:14b"
+# App only (config.py defaults unchanged): Qwen3.x writes longer replies; at num_predict=1024 the code block was
+# cut before its closing ``` and the step failed with format_error (hr.xlsx, qwen3.6:35b-a3b-coding); at 2048 the
+# first reply on hr.xlsx was still cut (one all-in-one script of 2048 tokens).
+# num_ctx grows by the same amount, so the room left for the phase-1 prompt stays (num_ctx - num_predict).
+THINKING_NUM_PREDICT = 4096
+
+
+def demo_warning(model: str) -> str:
+    if model == EVALUATED_MODEL:
+        return ("Báo cáo do model 14B viết; khoảng 16% khẳng định có thể sai, "
                 "hãy kiểm tra số liệu trước khi dùng.")
+    return (f"Báo cáo do model {model} viết. Tỉ lệ khẳng định sai của model này chưa đo "
+            "(con số khoảng 16% chỉ đo trên qwen2.5-coder:14b); hãy kiểm tra số liệu trước khi dùng.")
+
+
+def token_limits(cfg, model: str) -> dict:
+    """num_predict / num_ctx for one model in the app. Unchanged for every model except Qwen3.x and similar."""
+    if not is_thinking_model(model) or cfg.num_predict >= THINKING_NUM_PREDICT:
+        return {"num_predict": cfg.num_predict, "num_ctx": cfg.num_ctx}
+    extra = THINKING_NUM_PREDICT - cfg.num_predict
+    return {"num_predict": THINKING_NUM_PREDICT, "num_ctx": cfg.num_ctx + extra}
 SKIP_DIRS = {"__pycache__", "node_modules", ".git", ".venv", "venv"}
 # Models offered in the sidebar. The first is the model of every evaluated run; the others must be pulled on the
 # Kaggle server first (kaggle/ollama_kaggle.ipynb, AGENT_MODEL). Qwen3.x run with "thinking" off (llm.py).
@@ -379,7 +401,7 @@ def main() -> None:
 
     st.set_page_config(page_title="ReAct EDA Agent", layout="wide")
     st.title("ReAct EDA Agent: phân tích khám phá dữ liệu tự động")
-    st.warning(DEMO_WARNING, icon="⚠️")
+    warning_box = st.empty()                                   # filled once the model is known (sidebar)
     st.caption("Chọn thư mục dữ liệu, xem trước, (tuỳ chọn) viết yêu cầu phân tích của bạn. Agent tự chạy code trong sandbox "
                "(pha 1), rồi viết báo cáo tiếng Việt bằng một lượt gọi LLM, không chạy thêm code (pha 2).")
     cfg = load_config()
@@ -412,8 +434,12 @@ def main() -> None:
                                      key="time_budget_min", help="Hết giờ thì dừng phân tích; báo cáo không được viết.")
         cfg = cfg.replace(model=model, open_max_steps=int(max_steps), step_timeout_s=float(step_timeout),
                           time_budget_s=float(budget_min) * 60)
-        if model != MODEL_CHOICES[0]:
+        cfg = cfg.replace(**token_limits(cfg, model))
+        if model != EVALUATED_MODEL:
             st.info("Model khác model đã đánh giá: kết quả không so được trực tiếp với các số đo trong luận văn.")
+        if is_thinking_model(model):
+            st.caption(f"Qwen3.x: mỗi lượt trả lời tối đa {cfg.num_predict} token (context {cfg.num_ctx}), "
+                       "để khối code không bị cắt giữa chừng.")
         st.caption(f"Sandbox: `{cfg.sandbox_mode}`. Chế độ `open_guard_lite`: người viết báo cáo chỉ dùng output đã "
                    "chạy; phân tích chưa xong thì không viết báo cáo.")
         if st.button("Kiểm tra kết nối LLM", disabled=url is None):
@@ -423,6 +449,7 @@ def main() -> None:
             else:
                 st.error(f"Không kết nối được {cfg.ollama_url}: {h.get('error')}")
 
+    warning_box.warning(demo_warning(cfg.model), icon="⚠️")
     source = st.radio("Nguồn dữ liệu", ["Thư mục trên máy", "Tải một file lên"], horizontal=True, key="source")
     jobs: list[tuple[Path, str]] = []                          # (folder, relative file) to analyze
     if source == "Thư mục trên máy":
