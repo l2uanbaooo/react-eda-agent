@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import notebook  # noqa: E402
 import open_mode  # noqa: E402
 import report  # noqa: E402
 from config import load_config  # noqa: E402
@@ -115,7 +116,8 @@ def analyze_file(folder: Path, rel: str, cfg, llm, user_prompt: str | None = Non
     run_dir = runs / f"app-{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
     open_mode.prepare_manifest(run_dir, ucfg)
     res = open_mode.run_open(ucfg, llm, rel, run_dir, user_prompt=user_prompt, on_event=on_event)
-    out = {"result": res, "file": rel, "html_path": None, "report_md_path": None, "error": None}
+    out = {"result": res, "file": rel, "html_path": None, "report_md_path": None, "error": None,
+           "data_dir": folder, "log_path": run_dir / res["log"] if res.get("log") else None}
     p2 = res.get("phase2") or {}
     if p2.get("status") in ("ok", "incomplete"):          # "incomplete" (open_guard): a notice, not a report
         rep_dir = report.build_open_report(run_dir, res["name"], rel, folder, runs / "_reports")
@@ -311,6 +313,27 @@ def show_preview(st, pv: dict) -> None:
                 t_stats.caption("Không có cột số.")
 
 
+def show_code(st, out: dict, key: str) -> None:
+    """Every code block the agent executed, plus the same steps as a downloadable notebook."""
+    log_path = out.get("log_path")
+    if not log_path or not Path(log_path).is_file():
+        return
+    steps = notebook.code_steps(notebook.read_log(log_path))
+    if not steps:
+        return
+    with st.expander(f"Code agent đã chạy ({len(steps)} bước)", expanded=False):
+        for s in steps:
+            st.markdown(f"**Bước {s['step']}**" + ("" if s["ok"] else " — lỗi"))
+            st.code(s["code"], language="python")
+            if s["stdout"]:
+                st.text(s["stdout"])
+            if not s["ok"]:
+                st.error(s["error"])
+    st.download_button("Tải notebook (.ipynb)", notebook.notebook_json(log_path, out["data_dir"], out["file"]),
+                       file_name=f"eda_{Path(out['file']).stem}.ipynb", mime="application/x-ipynb+json",
+                       key=f"dl_nb_{key}")
+
+
 def show_result(st, out: dict, key: str) -> None:
     res = out["result"]
     p1, g, p2 = res["phase1"], res.get("grounding") or {}, res.get("phase2") or {}
@@ -333,6 +356,7 @@ def show_result(st, out: dict, key: str) -> None:
         st.warning("Không đạt ngưỡng biểu đồ: agent không tạo đủ biểu đồ sau các lần nhắc, nên báo cáo có thể không có biểu đồ.")
     if p2.get("cjk_flag"):
         st.warning(f"Báo cáo còn {p2['cjk_chars']} ký tự CJK chưa thay được (ví dụ: {p2['cjk_sample']}).")
+    show_code(st, out, key)
     if out["error"]:
         st.error(f"Không có báo cáo: {out['error']}")
         return
