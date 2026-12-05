@@ -1,4 +1,5 @@
-# The build context is the project root, but the image needs only these two files.
+# The build context is the project root, but the images need only these files.
 *
 !sandbox/requirements-sandbox.txt
 !requirements-lock.txt
+!sandbox/requirements-sandbox-demo.txt

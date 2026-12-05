@@ -26,6 +26,7 @@ import report  # noqa: E402
 from config import load_config  # noqa: E402
 from data import FORMATS, DataLoadError, preview  # noqa: E402
 from llm import is_thinking_model  # noqa: E402
+from sandbox.docker_sandbox import image_exists  # noqa: E402
 
 SUPPORTED = tuple(sorted(FORMATS))                 # one list of formats everywhere (data.FORMATS)
 MAX_UPLOAD_MB = 50
@@ -61,6 +62,20 @@ def token_limits(cfg, model: str) -> dict:
         return {"num_predict": cfg.num_predict, "num_ctx": cfg.num_ctx}
     extra = THINKING_NUM_PREDICT - cfg.num_predict
     return {"num_predict": THINKING_NUM_PREDICT, "num_ctx": cfg.num_ctx + extra}
+
+
+# Demo sandbox image = the evaluated eda-sandbox:1.1 + statsmodels (sandbox/Dockerfile.demo). Used only if built;
+# otherwise the app keeps cfg.docker_image. config.py (and so every eval run) still uses 1.1.
+DEMO_IMAGE = "eda-sandbox:1.1-stats"
+
+
+def sandbox_image(cfg, exists=None) -> str:
+    if cfg.sandbox_mode != "docker":
+        return cfg.docker_image
+    exists = exists or image_exists
+    return DEMO_IMAGE if exists(DEMO_IMAGE) else cfg.docker_image
+
+
 SKIP_DIRS = {"__pycache__", "node_modules", ".git", ".venv", "venv"}
 # Models offered in the sidebar. The first is the model of every evaluated run; the others must be pulled on the
 # Kaggle server first (kaggle/ollama_kaggle.ipynb, AGENT_MODEL). Qwen3.x run with "thinking" off (llm.py).
@@ -440,7 +455,11 @@ def main() -> None:
         if is_thinking_model(model):
             st.caption(f"Qwen3.x: mỗi lượt trả lời tối đa {cfg.num_predict} token (context {cfg.num_ctx}), "
                        "để khối code không bị cắt giữa chừng.")
-        st.caption(f"Sandbox: `{cfg.sandbox_mode}`. Chế độ `open_guard_lite`: người viết báo cáo chỉ dùng output đã "
+        cfg = cfg.replace(docker_image=sandbox_image(cfg))
+        if cfg.sandbox_mode == "docker" and cfg.docker_image != DEMO_IMAGE:
+            st.caption(f"Image `{DEMO_IMAGE}` (có statsmodels) chưa được build; đang dùng `{cfg.docker_image}`. Build: "
+                       f"`docker build -t {DEMO_IMAGE} -f sandbox/Dockerfile.demo .`")
+        st.caption(f"Sandbox: `{cfg.sandbox_mode}` (`{cfg.docker_image}`). Chế độ `open_guard_lite`: người viết báo cáo chỉ dùng output đã "
                    "chạy; phân tích chưa xong thì không viết báo cáo.")
         if st.button("Kiểm tra kết nối LLM", disabled=url is None):
             h = OllamaClient(cfg).health(warmup=False)

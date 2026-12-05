@@ -6,6 +6,8 @@
 # pandas is pinned to 2.2.x on purpose: pandas 3.x changes the default string
 # dtype and copy-on-write; Qwen2.5-Coder was trained mostly on pandas 2.x code.
 -r sandbox/requirements-sandbox.txt
+# Extra packages of the demo image eda-sandbox:1.1-stats (app.py only; evaluated runs use 1.1).
+-r sandbox/requirements-sandbox-demo.txt
 
 # Host only: LLM HTTP client and LangChain tool wrapper (GD3)
 requests==2.32.3

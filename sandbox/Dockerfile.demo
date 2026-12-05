@@ -1,0 +1,14 @@
+# Demo sandbox image: eda-sandbox:1.1 + statsmodels (used by app.py only; evaluated runs use 1.1).
+# Build from the project ROOT after eda-sandbox:1.1:
+#   docker build -t eda-sandbox:1.1-stats -f sandbox/Dockerfile.demo .
+# Same user, paths and environment as 1.1; the lock file is again the constraint set.
+FROM eda-sandbox:1.1
+
+USER root
+COPY sandbox/requirements-sandbox-demo.txt requirements-lock.txt /tmp/
+RUN pip install --no-cache-dir -r /tmp/requirements-sandbox-demo.txt -c /tmp/requirements-lock.txt \
+ && rm /tmp/requirements-sandbox-demo.txt /tmp/requirements-lock.txt
+
+USER 10001:10001
+WORKDIR /output
+CMD ["python", "-u", "/opt/eda/worker.py"]

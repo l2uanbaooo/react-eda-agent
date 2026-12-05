@@ -10,7 +10,8 @@ from config import load_config
 from sandbox.docker_sandbox import docker_available, image_exists
 
 ROOT = Path(__file__).resolve().parents[1]
-FILES = [ROOT / "requirements.txt", ROOT / "sandbox" / "requirements-sandbox.txt",
+DEMO_REQS = ROOT / "sandbox" / "requirements-sandbox-demo.txt"
+FILES = [ROOT / "requirements.txt", ROOT / "sandbox" / "requirements-sandbox.txt", DEMO_REQS,
          ROOT / "requirements-lock.txt"]
 
 
@@ -37,7 +38,7 @@ def test_requirement_files_are_ascii(path):
 
 
 def test_direct_pins_equal_lock():
-    for path in FILES[:2]:
+    for path in FILES[:3]:
         for name, ver in _pins(path).items():
             assert LOCK.get(name) == ver, f"{path.name}: {name}=={ver} but lock has {LOCK.get(name)}"
 
@@ -66,3 +67,25 @@ def test_image_freeze_is_subset_of_lock():
     assert len(image) >= 20
     for name, ver in image.items():
         assert LOCK.get(name) == ver, f"image {name}=={ver} but lock has {LOCK.get(name)}"
+
+
+def test_demo_image_extras_are_separate_from_the_evaluated_image():
+    base = _pins(ROOT / "sandbox" / "requirements-sandbox.txt")
+    extra = _pins(DEMO_REQS)
+    assert {"statsmodels", "patsy"} <= set(extra) and not (set(extra) & set(base))   # 1.1 pins untouched
+    assert "FROM eda-sandbox:1.1" in (ROOT / "sandbox" / "Dockerfile.demo").read_text(encoding="utf-8")
+    assert CFG.docker_image == "eda-sandbox:1.1"                                    # evaluated default
+
+
+DEMO_IMAGE = "eda-sandbox:1.1-stats"
+
+
+@pytest.mark.docker
+@pytest.mark.skipif(not (_ok and image_exists(DEMO_IMAGE)), reason=f"Docker/demo image not ready: {_msg}")
+def test_demo_image_has_statsmodels_and_matches_lock():
+    out = subprocess.run(["docker", "run", "--rm", "--network", "none", DEMO_IMAGE, "pip", "freeze"],
+                         capture_output=True, text=True, timeout=120).stdout
+    image = {_norm(l.split("==")[0]): l.split("==")[1].strip() for l in out.splitlines() if "==" in l}
+    assert image.get("statsmodels") == LOCK["statsmodels"] and image.get("patsy") == LOCK["patsy"]
+    for name, ver in image.items():
+        assert LOCK.get(name) == ver, f"demo image {name}=={ver} but lock has {LOCK.get(name)}"

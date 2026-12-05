@@ -323,3 +323,11 @@ def test_suggest_prompt_on_the_demo_files():
     assert "Xu hướng" not in tips and "total_bill (tổng" in tips
     house = APP.suggest_prompt(preview(d / "07_du_lieu_thuc/california_housing.csv"))
     assert "median_house_value (tổng" in house and "longitude" not in house
+
+
+def test_sandbox_image_uses_the_demo_image_only_when_built_and_docker():
+    cfg = load_config(env={}, sandbox_mode="docker")
+    assert APP.sandbox_image(cfg, exists=lambda img: True) == "eda-sandbox:1.1-stats"
+    assert APP.sandbox_image(cfg, exists=lambda img: False) == "eda-sandbox:1.1"      # not built: evaluated image
+    sub = load_config(env={}, sandbox_mode="subprocess")
+    assert APP.sandbox_image(sub, exists=lambda img: True) == sub.docker_image

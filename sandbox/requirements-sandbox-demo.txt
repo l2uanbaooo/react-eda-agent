@@ -1,0 +1,6 @@
+# Extra packages of the demo sandbox image eda-sandbox:1.1-stats (app.py only). ASCII only.
+# The image is built FROM eda-sandbox:1.1 (sandbox/Dockerfile.demo), so 1.1 itself, the image of every
+# evaluated run, is unchanged. statsmodels: plotly trendline="ols" needs it; without it agent code
+# failed with ModuleNotFoundError (california_housing.csv, tips.csv with qwen3.6:35b-a3b-coding).
+statsmodels==0.14.4
+patsy==1.0.3

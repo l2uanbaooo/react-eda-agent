@@ -64,12 +64,15 @@ Vì vậy app luôn hiện cảnh báo, và báo cáo luôn kèm phụ lục s�
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-lock.txt
 docker build -t eda-sandbox:1.1 -f sandbox/Dockerfile .
+docker build -t eda-sandbox:1.1-stats -f sandbox/Dockerfile.demo .    # chỉ cho app demo
 .\.venv\Scripts\python.exe datasets\fetch_real.py --verify
 .\.venv\Scripts\python.exe -m pytest -rs
 ```
 
 - `requirements-lock.txt` cố định **mọi** gói (kể cả gián tiếp như pydantic). `requirements.txt` +
   `sandbox/requirements-sandbox.txt` là các pin trực tiếp; image được build với lock làm constraints.
+- `eda-sandbox:1.1-stats` = image 1.1 + `statsmodels` (`sandbox/requirements-sandbox-demo.txt`), chỉ app dùng
+  (cho `trendline="ols"` của plotly). Chưa build thì app dùng 1.1. Mọi kết quả đánh giá dùng `eda-sandbox:1.1`.
 - Bộ task (`eval/tasks.json`) và dữ liệu (`datasets/`) đã **đóng băng**: không chạy lại `make_datasets.py`.
 - Các file requirements phải giữ ASCII (pip trên Windows đọc bằng cp1252).
 

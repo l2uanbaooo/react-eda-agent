@@ -44,6 +44,7 @@ openpyxl==3.1.5
 orjson==3.13.0
 packaging==24.2
 pandas==2.2.3
+patsy==1.0.3
 pillow==13.0.0
 platformdirs==4.14.8
 plotly==5.24.1
@@ -69,12 +70,13 @@ scikit-learn==1.5.2
 scipy==1.14.1
 seaborn==0.13.2
 starlette==1.10.0
+statsmodels==0.14.4
 streamlit==1.67.0
 tenacity==9.2.1
 threadpoolctl==3.8.0
 tomlkit==0.15.2
-typing-inspection==0.4.5
 typing_extensions==4.16.0
+typing-inspection==0.4.5
 tzdata==2026.6
 urllib3==2.8.0
 uvicorn==0.54.0
