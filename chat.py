@@ -53,16 +53,32 @@ class StopRequested(LLMError):
 
 
 class StoppableLLM:
-    def __init__(self, llm, stop: threading.Event):
-        self.llm, self.stop = llm, stop
+    """The LLM call runs in its own thread; stop() makes chat() return at once (StopRequested). The abandoned
+    HTTP request finishes in the background and its reply is dropped."""
+
+    def __init__(self, llm, stop: threading.Event, poll_s: float = 0.2):
+        self.llm, self.stop, self.poll_s = llm, stop, poll_s
 
     def chat(self, messages, num_predict=None, overrides=None):
         if self.stop.is_set():
             raise StopRequested("stopped by the user")
-        out = self.llm.chat(messages, num_predict=num_predict, overrides=overrides)
+        box: dict = {}
+
+        def call():
+            try:
+                box["out"] = self.llm.chat(messages, num_predict=num_predict, overrides=overrides)
+            except BaseException as e:                                    # noqa: BLE001 - re-raised below
+                box["err"] = e
+        worker = threading.Thread(target=call, daemon=True, name="chat-llm")
+        worker.start()
+        while worker.is_alive():
+            if self.stop.wait(self.poll_s):
+                raise StopRequested("stopped by the user")
+        if "err" in box:
+            raise box["err"]
         if self.stop.is_set():
             raise StopRequested("stopped by the user")
-        return out
+        return box["out"]
 
 
 @dataclass
@@ -83,6 +99,7 @@ class Turn:
     files: list = field(default_factory=list)        # other files written to OUTPUT_DIR during this message
     grounding: dict = field(default_factory=dict)
     progress: list = field(default_factory=list)     # live lines for the app
+    tables: list = field(default_factory=list)       # [(variable, description, {'columns','data'})] new/changed DataFrames
 
     def short_answer(self) -> str:
         if self.status == "stopped":
@@ -92,6 +109,32 @@ class Turn:
             text += " | answer = " + json.dumps(self.answer, ensure_ascii=False, default=str)
         text = " ".join(text.split()) or f"(không trả lời được: {self.status})"
         return text if len(text) <= ANSWER_MAX_CHARS else text[:ANSWER_MAX_CHARS - 3] + "..."
+
+
+TABLE_MARK = "__EDA_CHAT_TABLE__"
+TABLE_ROWS, TABLE_COLS, MAX_TABLES = 50, 30, 2
+
+
+def changed_frames(before: list[str], after: list[str]) -> list[tuple[str, str]]:
+    """DataFrames that are new after a message or whose shape/columns changed (newest last, at most MAX_TABLES)."""
+    old = dict(v.split(": ", 1) for v in before if ": " in v)
+    out = []
+    for v in after:
+        name, desc = v.split(": ", 1) if ": " in v else (v, "")
+        if desc.startswith("DataFrame") and name.isidentifier() and old.get(name) != desc:
+            out.append((name, desc))
+    return out[-MAX_TABLES:]
+
+
+def parse_table(stdout: str) -> dict | None:
+    for line in (stdout or "").splitlines():
+        if line.startswith(TABLE_MARK):
+            try:
+                obj = json.loads(line[len(TABLE_MARK):])
+                return {"columns": [str(c) for c in obj["columns"]], "data": obj["data"]}
+            except (ValueError, TypeError, KeyError):
+                return None
+    return None
 
 
 def parse_variables(stdout: str) -> list[str]:
@@ -130,7 +173,8 @@ def highlight_html(text: str, tokens: list[str]) -> tuple[str, int]:
 
 class ChatSession:
     def __init__(self, cfg, llm, data_dir: str | Path, data_rel: str, runs_dir: str | Path | None = None,
-                 seed: list[tuple[str, str]] | None = None, clock=time.monotonic):
+                 seed: list[tuple[str, str]] | None = None, clock=time.monotonic,
+                 other_rels: list[str] | None = None):
         if not cfg.chat_mode:
             raise ValueError("chat needs cfg.chat_mode=True (app only)")
         self.cfg = cfg.replace(datasets_dir=str(Path(data_dir)), max_steps=cfg.chat_max_steps)
@@ -141,6 +185,7 @@ class ChatSession:
         self.stop_event = threading.Event()
         self.llm = StoppableLLM(llm, self.stop_event)
         self.seed = [(q, a, False) for q, a in (seed or [])]
+        self.others = open_mode.other_files(self.cfg, self.data_dir, other_rels)   # [] unless cfg.multi_file
         self.turns: list[Turn] = []
         self.clock = clock
         self.last_active = clock()
@@ -151,6 +196,7 @@ class ChatSession:
         self.thread: threading.Thread | None = None
         self.profile: str | None = None
         self._source: list[str] = []                # printed output of the session, for the number check
+        self._vars: list[str] | None = None          # variables after the last message (nothing runs in between)
 
     # ---- lifecycle ----
     def start(self) -> "ChatSession":
@@ -237,7 +283,8 @@ class ChatSession:
 
     def _run(self, turn: Turn, on_event) -> None:
         before = _files(self.out_dir)
-        variables = self.variables()
+        variables = self._vars if self._vars is not None else self.variables()
+        self._vars = None                            # stale if this message fails half-way
         question = self.task_text(turn.message, variables)
         turn.log_path = self.run_dir / "logs" / f"turn{turn.n:02d}.jsonl"
 
@@ -250,9 +297,10 @@ class ChatSession:
                              sandbox=self.cfg.sandbox_mode, model=self.cfg.model)
         try:
             agent = ReActAgent(self.cfg, self.llm, self.sandbox, logger)
-            profile = self.profile if not self.turns[:-1] else None     # the profile only with the first message
-            res = agent.run(question, self.sandbox.data_path(self.data_rel), P.CHAT_ANSWER_FORMAT, P.CHAT_EXTRA,
-                            profile)
+            first = not self.turns[:-1]
+            profile = self.profile if first else None                 # the profile only with the first message
+            extra = P.CHAT_EXTRA + ("\n" + P.multi_file_text(self.others, short=not first) if self.others else "")
+            res = agent.run(question, self.sandbox.data_path(self.data_rel), P.CHAT_ANSWER_FORMAT, extra, profile)
         finally:
             logger.close()
         turn.status = "stopped" if self.stop_event.is_set() else res.status
@@ -263,6 +311,14 @@ class ChatSession:
         changed = sorted(p for p, m in after.items() if before.get(p) != m)
         turn.figures = [p for p in changed if p.suffix == ".json" and p.with_suffix(".html") in after]
         turn.files = [p for p in changed if p not in turn.figures and not (p.suffix == ".html" and p.with_suffix(".json") in after)]
+        if not self.stop_event.is_set():
+            self._vars = self.variables()
+            for name, desc in changed_frames(variables, self._vars):
+                peek = self.sandbox.run(f"print({TABLE_MARK!r} + {name}.head({TABLE_ROWS}).iloc[:, :{TABLE_COLS}]"
+                                       ".to_json(orient='split', date_format='iso', default_handler=str))", timeout=20)
+                table = parse_table(peek.stdout) if peek.ok else None
+                if table:
+                    turn.tables.append((name, desc, table))
         printed = [s["stdout"] for s in notebook.code_steps(notebook.read_log(turn.log_path)) if s["ok"]]
         self._source += printed
         if res.answer_found:

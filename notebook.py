@@ -60,10 +60,50 @@ def _cell(kind: str, source: str, **extra) -> dict:
     return cell
 
 
-def build_notebook(log_path: str | Path, data_dir: str | Path, data_rel: str) -> dict:
-    events = read_log(log_path)
+def _step_cells(events: list[dict], dirs: dict[str, str], level: str = "##") -> list[dict]:
+    cells = []
+    for s in code_steps(events):
+        title = f"{level} Bước {s['step']}" + ("" if s["ok"] else " (lỗi)")
+        note = f"{title}\n\n{s['thought']}".rstrip()
+        code = _localize_paths(s["code"], dirs)
+        if not s["ok"]:
+            cells.append(_cell("markdown", f"{note}\n\n```python\n{code}\n```\n\nLỗi: `{s['error']}`"))
+            continue
+        cells.append(_cell("markdown", note))
+        outputs = [{"output_type": "stream", "name": "stdout", "text": s["stdout"].splitlines(keepends=True)}] \
+            if s["stdout"] else []
+        cells.append(_cell("code", code, outputs=outputs))
+    return cells
+
+
+def _finish(cells: list[dict]) -> dict:
+    for i, cell in enumerate(cells):
+        cell["id"] = f"cell-{i}"
+    return {"cells": cells, "nbformat": 4, "nbformat_minor": 5,
+            "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"},
+                         "language_info": {"name": "python"}}}
+
+
+def build_chat_notebook(turns: list[tuple[str, str | Path]], data_dir: str | Path, data_rel: str) -> dict:
+    """One notebook for a whole chat: (user message, log of that message) in order; same session = one kernel."""
     data_rel = data_rel.replace("\\", "/")
-    setup = "\n".join([
+    logs = [(m, read_log(p)) for m, p in turns if p and Path(p).is_file()]
+    dirs = _sandbox_dirs(logs[0][1] if logs else [], data_rel)
+    cells = [_cell("markdown", f"# Trò chuyện với agent: {data_rel}\n\nCác câu chạy nối tiếp trong cùng một phiên Python, "
+                               "như trong app. Các bước lỗi được giữ dưới dạng ghi chú."),
+             _cell("code", _setup_code(data_dir))]
+    for i, (message, events) in enumerate(logs, 1):
+        cells.append(_cell("markdown", f"## Câu {i}\n\n> {message}"))
+        cells += _step_cells(events, dirs, level="###")
+    return _finish(cells)
+
+
+def chat_notebook_json(turns: list[tuple[str, str | Path]], data_dir: str | Path, data_rel: str) -> str:
+    return json.dumps(build_chat_notebook(turns, data_dir, data_rel), ensure_ascii=False, indent=1) + "\n"
+
+
+def _setup_code(data_dir: str | Path) -> str:
+    return "\n".join([
         "# Môi trường giống sandbox của agent. Cần pandas, numpy, plotly (và openpyxl/pyarrow nếu đọc xlsx/parquet).",
         "import os",
         "import sys",
@@ -85,26 +125,16 @@ def build_notebook(log_path: str | Path, data_dir: str | Path, data_rel: str) ->
         "    fig.show()",
         "    print(f\"[save_fig] saved figure '{name}'\")    # cùng dòng thông báo như sandbox",
     ])
+
+
+def build_notebook(log_path: str | Path, data_dir: str | Path, data_rel: str) -> dict:
+    events = read_log(log_path)
+    data_rel = data_rel.replace("\\", "/")
     dirs = _sandbox_dirs(events, data_rel)
     cells = [_cell("markdown", f"# Code agent đã chạy: {data_rel}\n\nCác bước chạy lỗi được giữ dưới dạng ghi chú. "
                                "Nếu một bước lỗi đã kịp sửa dữ liệu trước khi lỗi, kết quả chạy lại có thể khác."),
-             _cell("code", setup)]
-    for s in code_steps(events):
-        title = f"## Bước {s['step']}" + ("" if s["ok"] else " (lỗi)")
-        note = f"{title}\n\n{s['thought']}".rstrip()
-        code = _localize_paths(s["code"], dirs)
-        if not s["ok"]:
-            cells.append(_cell("markdown", f"{note}\n\n```python\n{code}\n```\n\nLỗi: `{s['error']}`"))
-            continue
-        cells.append(_cell("markdown", note))
-        outputs = [{"output_type": "stream", "name": "stdout", "text": s["stdout"].splitlines(keepends=True)}] \
-            if s["stdout"] else []
-        cells.append(_cell("code", code, outputs=outputs))
-    for i, cell in enumerate(cells):
-        cell["id"] = f"cell-{i}"
-    return {"cells": cells, "nbformat": 4, "nbformat_minor": 5,
-            "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"},
-                         "language_info": {"name": "python"}}}
+             _cell("code", _setup_code(data_dir))]
+    return _finish(cells + _step_cells(events, dirs))
 
 
 def notebook_json(log_path: str | Path, data_dir: str | Path, data_rel: str) -> str:

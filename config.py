@@ -113,6 +113,14 @@ class Config:
     chat_mode: bool = False
     chat_max_steps: int = 6                # agent steps per message
     chat_idle_minutes: float = 15.0        # a session idle this long is closed (its container stopped)
+    # multi_file (app only): the task text also lists other files of the same folder (path + short profile) and allows
+    # joining them; the first selected file stays the main one. Default OFF = every evaluated run. Not evaluated.
+    multi_file: bool = False
+    multi_file_max: int = 5                # other files listed at most
+    multi_file_profile_chars: int = 1200   # short profile per other file
+    # plan_review (app only): one LLM call proposes 3-5 analysis steps; the user edits them; the approved plan is
+    # passed as the user's request. Default OFF = every evaluated run. Not evaluated.
+    plan_review: bool = False
 
     # ---- Eval runner (GD5) ----
     eval_outage_wait_s: float = 60.0       # after an LLM outage: wait, then health-check

@@ -25,6 +25,7 @@ import chat  # noqa: E402
 import notebook  # noqa: E402
 from agent import TaskSpec, run_spec  # noqa: E402
 import open_mode  # noqa: E402
+import prompts as P  # noqa: E402
 import report  # noqa: E402
 from config import load_config  # noqa: E402
 from data import FORMATS, DataLoadError, preview  # noqa: E402
@@ -148,14 +149,15 @@ def list_data_files(folder: str | Path) -> tuple[Path, list[dict]]:
     return root, files
 
 
-def analyze_file(folder: Path, rel: str, cfg, llm, user_prompt: str | None = None, on_event=None) -> dict:
+def analyze_file(folder: Path, rel: str, cfg, llm, user_prompt: str | None = None, on_event=None,
+                 other_rels: list[str] | None = None) -> dict:
     """One data file (relative to `folder`, which the sandbox mounts read-only as /data) -> open mode -> HTML report."""
     cfg = cfg.replace(**DEMO_OVERRIDES)
     runs = Path(cfg.runs_dir)
     ucfg = cfg.replace(datasets_dir=str(folder))
     run_dir = runs / f"app-{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
     open_mode.prepare_manifest(run_dir, ucfg)
-    res = open_mode.run_open(ucfg, llm, rel, run_dir, user_prompt=user_prompt, on_event=on_event)
+    res = open_mode.run_open(ucfg, llm, rel, run_dir, user_prompt=user_prompt, on_event=on_event, other_rels=other_rels)
     out = {"result": res, "file": rel, "html_path": None, "report_md_path": None, "error": None,
            "data_dir": folder, "log_path": run_dir / res["log"] if res.get("log") else None}
     p2 = res.get("phase2") or {}
@@ -176,7 +178,8 @@ QUICK_ANSWER_FORMAT = "a JSON-compatible value"    # the agent CLI's default --a
 MAX_QUESTION = 1000
 
 
-def ask_question(folder: Path, rel: str, cfg, llm, question: str, on_event=None) -> dict:
+def ask_question(folder: Path, rel: str, cfg, llm, question: str, on_event=None,
+                 other_rels: list[str] | None = None) -> dict:
     """One question on one file -> short answer computed by code. No DEMO_OVERRIDES and no report writer:
     the configuration is the evaluated one (plus model / token limits / image chosen in the sidebar)."""
     question = (question or "").strip()[:MAX_QUESTION]
@@ -185,7 +188,8 @@ def ask_question(folder: Path, rel: str, cfg, llm, question: str, on_event=None)
     run_dir = Path(cfg.runs_dir) / f"ask-{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
     ucfg = cfg.replace(datasets_dir=str(folder))
     open_mode.prepare_manifest(run_dir, ucfg)
-    spec = TaskSpec(open_mode.slug(rel), question, rel, QUICK_ANSWER_FORMAT)
+    extra = P.multi_file_text(open_mode.other_files(ucfg, folder, other_rels))      # "" unless cfg.multi_file
+    spec = TaskSpec(open_mode.slug(rel), question, rel, QUICK_ANSWER_FORMAT, extra)
     res, log_path, out_dir = run_spec(ucfg, llm, spec, run_dir, on_event=on_event)
     return {"question": question, "file": rel, "data_dir": folder, "run_dir": run_dir, "log_path": log_path,
             "out_dir": out_dir, "status": res.status, "answer_found": res.answer_found, "answer": res.answer,
@@ -409,8 +413,8 @@ MULTI_FILE_PROMPT = ("- Với mỗi file: kiểm tra dữ liệu thiếu và dò
 
 def autofill_prompt(state, key: tuple, suggestion: str) -> None:
     """Put the suggestion in the request box when the file selection changes, never over text the user wrote."""
-    if state.get("prompt_for") == key:
-        return
+    if state.get("prompt_for") == key and "user_prompt" in state:     # Streamlit drops the key of a widget that
+        return                                                       # was not drawn (e.g. while in chat mode)
     current = (state.get("user_prompt") or "").strip()
     if not current or current == (state.get("prompt_suggested") or "").strip():
         state["user_prompt"] = suggestion
@@ -511,6 +515,38 @@ def show_result(st, out: dict, key: str) -> None:
                        file_name=f"report_{Path(out['file']).stem}.md", mime="text/markdown", key=f"dl_md_{key}")
 
 
+MULTI_OVERRIDES = {"multi_file": True}
+PLAN_OVERRIDES = {"plan_review": True}
+MULTI_JOIN_PROMPT = ("- Tìm cột khoá chung giữa file chính và các file phụ; nối chúng lại và in số dòng trước và sau khi nối.\n"
+                     "- Kiểm tra các dòng không khớp khoá khi nối (mất dòng, trùng dòng).\n"
+                     "- So sánh các chỉ số chính theo nhóm lấy từ file phụ; vẽ biểu đồ cho kết quả.\n"
+                     "- Kết luận bằng 3-5 phát hiện chính, mỗi phát hiện có con số cụ thể.")
+
+
+def plan_box(st, run_jobs: list, cfg, can_run: bool, make_llm, request: str, others: list[str]) -> str | None:
+    """plan_review: None = off; "" = on but no plan yet (the run waits); else the plan text the user approved."""
+    if len(run_jobs) != 1:
+        return None
+    if not st.checkbox("Duyệt kế hoạch trước khi chạy", key="plan_mode",
+                       help="Agent đề xuất 3-5 bước (một lượt gọi LLM, không chạy code); bạn sửa rồi mới bấm Phân tích. "
+                            "Kế hoạch được gửi cho agent như một yêu cầu của bạn. Chưa được đánh giá."):
+        return None
+    root, rel = run_jobs[0]
+    target = (str(root / rel), tuple(others))
+    if st.session_state.get("plan_for") != target:            # another file: the old plan does not apply
+        st.session_state["plan_text"], st.session_state["plan_for"] = "", target
+    if st.button("Đề xuất kế hoạch", key="plan_propose", disabled=not can_run):
+        with st.spinner(f"Đang đề xuất kế hoạch với {cfg.model}..."):
+            try:
+                st.session_state["plan_text"] = open_mode.propose_plan(cfg.replace(**PLAN_OVERRIDES), make_llm(), root,
+                                                                       rel, request, others)
+            except Exception as e:                                       # noqa: BLE001 - shown to the user
+                st.error(f"Không đề xuất được kế hoạch: {type(e).__name__}: {e}")
+    plan = st.text_area("Kế hoạch (sửa tuỳ ý; để trống thì chưa chạy được)", key="plan_text", height=170,
+                        max_chars=1500)
+    return plan.strip()
+
+
 MODE_REPORT, MODE_ASK, MODE_CHAT = "Báo cáo EDA", "Hỏi nhanh", "Trò chuyện"
 CHAT_OVERRIDES = {"chat_mode": True}
 CHAT_SEED_MAX = 3                 # earlier report / quick answers of the same file given to a new chat as context
@@ -564,6 +600,11 @@ def show_turn(st, s, t, key: str) -> None:
                 st.dataframe(rows, width="stretch", hide_index=True)
             elif not isinstance(t.answer, (int, float, str, bool)):
                 st.code(json.dumps(t.answer, ensure_ascii=False, indent=1, default=str), language="json")
+        for name, desc, table in t.tables:
+            import pandas as pd
+            st.caption(f"Bảng `{name}` vừa tạo hoặc thay đổi: {desc.split(', columns')[0]} "
+                       f"(hiện {len(table['data'])} dòng đầu)")
+            st.dataframe(pd.DataFrame(table["data"], columns=table["columns"]), width="stretch", hide_index=True)
         for i, p in enumerate(t.figures):
             try:
                 import plotly.io as pio
@@ -586,17 +627,18 @@ def show_turn(st, s, t, key: str) -> None:
         show_code(st, {"log_path": t.log_path, "data_dir": s.data_dir, "file": s.data_rel}, key)
 
 
-def chat_panel(st, jobs: list, cfg, can_run: bool, make_llm) -> None:
+def chat_panel(st, jobs: list, cfg, can_run: bool, make_llm, others: list[str] | None = None) -> None:
     """Several messages on one sandbox session (chat.ChatSession). The agent runs in a thread; the page polls it."""
     chat.start_reaper()
     if not jobs:
         st.info("Chọn một file dữ liệu để bắt đầu trò chuyện.")
         return
-    if len(jobs) > 1:
-        st.info(f"Trò chuyện dùng một file: {jobs[0][1]}. Bỏ chọn các file khác nếu muốn dùng file khác.")
+    if len(jobs) > 1 and not others:
+        st.info(f"Trò chuyện dùng một file: {jobs[0][1]}. Bỏ chọn các file khác, hoặc tick \"Phân tích chung\".")
     root, rel = jobs[0]
     ccfg = cfg.replace(**CHAT_OVERRIDES)
-    key = (str(root / rel), ccfg.model, ccfg.ollama_url, ccfg.docker_image, ccfg.sandbox_mode, ccfg.chat_max_steps)
+    key = (str(root / rel), tuple(others or ()), ccfg.model, ccfg.ollama_url, ccfg.docker_image, ccfg.sandbox_mode,
+           ccfg.chat_max_steps)
     s = st.session_state.get("chat")
     if s is not None and st.session_state.get("chat_key") != key and not s.is_running():
         s.close()                                              # another file or setting: a new session next time
@@ -615,7 +657,14 @@ def chat_panel(st, jobs: list, cfg, can_run: bool, make_llm) -> None:
             show_turn(st, s, t, f"{s.id}_{t.n}")
         if s.closed and not s.is_running():
             st.info("Phiên đã đóng (đã dừng hoặc rảnh quá lâu). Gửi câu mới để mở phiên mới; biến cũ không còn.")
-    if s is not None and s.is_running():
+        done = [(t.message, t.log_path) for t in s.turns if t.status != "running" and t.log_path]
+        if done:
+            st.download_button(f"Tải notebook cả cuộc trò chuyện ({len(done)} câu, .ipynb)",
+                               notebook.chat_notebook_json(done, s.data_dir, s.data_rel),
+                               file_name=f"chat_{Path(rel).stem}.ipynb", mime="application/x-ipynb+json",
+                               key=f"dl_chat_nb_{s.id}_{len(done)}")
+    running = s is not None and s.is_running()
+    if running:
         @st.fragment(run_every=1.0)
         def live():
             if not s.is_running():
@@ -627,13 +676,14 @@ def chat_panel(st, jobs: list, cfg, can_run: bool, make_llm) -> None:
                 s.stop()
                 st.rerun()
         live()
-        return
+    # always drawn (disabled while a message runs) so the page layout does not jump when a run starts or ends
     message = st.chat_input("Hỏi về dữ liệu (câu sau có thể dùng kết quả câu trước)", key="chat_input",
-                            disabled=not can_run, max_chars=chat.MAX_MESSAGE)
-    if message:
+                            disabled=not can_run or running, max_chars=chat.MAX_MESSAGE)
+    if message and not running:
         if s is None or s.closed:
             try:
-                s = chat.ChatSession(ccfg, make_llm(), root, rel, seed=chat_seed(st.session_state, rel)).start()
+                s = chat.ChatSession(ccfg, make_llm(), root, rel, seed=chat_seed(st.session_state, rel),
+                                     other_rels=others).start()
             except Exception as e:                                       # noqa: BLE001 - e.g. Docker not running
                 st.error(f"Không mở được phiên: {type(e).__name__}: {e}")
                 return
@@ -646,13 +696,15 @@ def chat_panel(st, jobs: list, cfg, can_run: bool, make_llm) -> None:
                 turn.progress.append(line.replace("Pha 1, ", ""))
         s.ask_async(message, on_event=on_event)
         st.rerun()
+
+
 MAX_ASK_HISTORY = 20
 
 
-def ask_panel(st, jobs: list, cfg, can_run: bool, make_llm) -> None:
+def ask_panel(st, jobs: list, cfg, can_run: bool, make_llm, others: list[str] | None = None) -> None:
     """Quick questions on ONE file; answers of this browser session are kept, newest first."""
-    if len(jobs) > 1:
-        st.info(f"Hỏi nhanh dùng một file: đang hỏi trên {jobs[0][1]}. Bỏ chọn các file khác nếu muốn hỏi file khác.")
+    if len(jobs) > 1 and not others:
+        st.info(f"Hỏi nhanh dùng một file: đang hỏi trên {jobs[0][1]}. Bỏ chọn các file khác, hoặc tick \"Phân tích chung\".")
     question = st.text_area("Câu hỏi về dữ liệu", key="ask_question", max_chars=MAX_QUESTION, height=90,
                             placeholder="Ví dụ: Doanh thu trung bình mỗi tháng của từng khu vực là bao nhiêu? "
                                         "Hoặc: làm sạch dữ liệu rồi lưu ra file clean.csv để tải về.",
@@ -667,7 +719,7 @@ def ask_panel(st, jobs: list, cfg, can_run: bool, make_llm) -> None:
                 text = progress_line(rec, time.perf_counter() - t_start)
                 if text:
                     line.write(text)
-            out = ask_question(root, rel, cfg, make_llm(), question, on_event=on_event)
+            out = ask_question(root, rel, cfg, make_llm(), question, on_event=on_event, other_rels=others)
             box.update(label=f"{rel}: {out['status']}, {time.perf_counter() - t_start:.0f}s",
                        state="complete" if out["status"] == "final" else "error", expanded=False)
         st.session_state["ask_results"] = ([out] + (st.session_state.get("ask_results") or []))[:MAX_ASK_HISTORY]
@@ -779,19 +831,32 @@ def main() -> None:
             except DataLoadError as e:
                 st.error(f"Không đọc được file: {e}")
 
+    others: list[str] = []
+    if len(jobs) > 1 and len({str(r) for r, _ in jobs}) == 1:
+        if st.checkbox("Phân tích chung các file đã chọn (agent được nạp và nối các file)", key="multi_file",
+                       help=f"Agent chạy trên file chính và được biết đường dẫn cùng các cột của tối đa "
+                            f"{cfg.multi_file_max} file còn lại, để tự nạp và nối khi cần. Chưa được đánh giá."):
+            main_rel = st.selectbox("File chính", [rel for _, rel in jobs], key="main_file")
+            jobs = sorted(jobs, key=lambda j: j[1] != main_rel)          # main file first, the others keep order
+            others = [rel for _, rel in jobs[1:]][: cfg.multi_file_max]
+            cfg = cfg.replace(**MULTI_OVERRIDES)
+            st.caption(f"File chính: {jobs[0][1]}. File phụ: {', '.join(others)}.")
     mode = st.radio("Chế độ", [MODE_REPORT, MODE_ASK, MODE_CHAT], horizontal=True, key="mode",
                     help="Báo cáo EDA: agent tự khám phá dữ liệu rồi viết báo cáo 7 mục. Hỏi nhanh: một câu hỏi, "
                          "agent viết code tính ra câu trả lời ngắn, không viết báo cáo. Trò chuyện: hỏi nhiều lượt "
                          "trên cùng một phiên Python, câu sau dùng lại biến của câu trước.")
     if mode == MODE_ASK:
-        ask_panel(st, jobs, cfg, url is not None, lambda: OllamaClient(cfg))
+        ask_panel(st, jobs, cfg, url is not None, lambda: OllamaClient(cfg), others)
         return
     if mode == MODE_CHAT:
-        chat_panel(st, jobs, cfg, url is not None, lambda: OllamaClient(cfg))
+        chat_panel(st, jobs, cfg, url is not None, lambda: OllamaClient(cfg), others)
         return
+    run_jobs = jobs[:1] if others else jobs                    # "Phân tích chung": one run, the others as extra files
     if jobs:
-        suggestion = suggest_prompt(previews.get(jobs[0][1])) if len(jobs) == 1 else MULTI_FILE_PROMPT
-        autofill_prompt(st.session_state, tuple(str(r / rel) for r, rel in jobs), suggestion)
+        suggestion = (MULTI_JOIN_PROMPT if others else suggest_prompt(previews.get(jobs[0][1])) if len(jobs) == 1
+                      else MULTI_FILE_PROMPT)
+        autofill_prompt(st.session_state, tuple(str(r / rel) for r, rel in jobs) + (("join",) if others else ()),
+                        suggestion)
         if suggestion and st.button("Dùng lại prompt gợi ý", key="reset_prompt",
                                     help="Thay nội dung ô bên dưới bằng prompt gợi ý từ dữ liệu."):
             st.session_state["user_prompt"] = suggestion
@@ -799,24 +864,27 @@ def main() -> None:
                           placeholder="Ví dụ: So sánh tỉ lệ sống sót theo giới tính và hạng vé; vẽ biểu đồ cho kết quả đó.",
                           help="Tự điền gợi ý từ dữ liệu khi chọn file; sửa hoặc xoá tuỳ ý. Agent vẫn làm EDA tổng quát, rồi làm thêm "
                                "yêu cầu này và trả lời trong mục 7 của báo cáo.")
-    if st.button("Phân tích", type="primary", disabled=url is None or not jobs):
+    plan = plan_box(st, run_jobs, cfg, url is not None, lambda: OllamaClient(cfg), prompt, others)
+    if st.button("Phân tích", type="primary", disabled=url is None or not jobs or plan == ""):
+        if plan:
+            prompt = ((prompt or "").strip() + "\n\n" + P.PLAN_REQUEST_VI.format(plan=plan)).strip()
         llm = OllamaClient(cfg)
         results = []
         bar = st.progress(0.0)
-        for i, (root, rel) in enumerate(jobs):
-            with st.status(f"Đang phân tích {rel} ({i + 1}/{len(jobs)}) với {cfg.model}...", expanded=True) as box:
+        for i, (root, rel) in enumerate(run_jobs):
+            with st.status(f"Đang phân tích {rel} ({i + 1}/{len(run_jobs)}) với {cfg.model}...", expanded=True) as box:
                 line, t_start = st.empty(), time.perf_counter()
 
                 def on_event(rec, line=line, t_start=t_start):
                     text = progress_line(rec, time.perf_counter() - t_start)
                     if text:
                         line.write(text)
-                out = analyze_file(root, rel, cfg, llm, prompt, on_event=on_event)
+                out = analyze_file(root, rel, cfg, llm, prompt, on_event=on_event, other_rels=others)
                 total = (out["result"].get("timing") or {}).get("total_s") or time.perf_counter() - t_start
                 box.update(label=f"{rel}: {out['result']['phase1']['status']}, {total:.0f}s",
                            state="error" if out["error"] else "complete", expanded=False)
             results.append(out)
-            bar.progress((i + 1) / len(jobs))
+            bar.progress((i + 1) / len(run_jobs))
         st.session_state["results"] = results             # survives the reruns caused by the download buttons
     results = st.session_state.get("results") or []
     if len(results) == 1:

@@ -111,6 +111,18 @@ docker build -t eda-sandbox:1.1-stats -f sandbox/Dockerfile.demo .    # chỉ ch
   Agent chạy ở thread nền: nút **Dừng** dừng agent ở lượt gọi LLM kế tiếp, tắt code đang chạy và container (phiên
   kết thúc, biến mất). Phiên rảnh quá `chat_idle_minutes` = 15 phút tự đóng. Cờ `chat_mode` mặc định tắt, chỉ app bật;
   chế độ này **chưa được đánh giá**. Log từng câu: `runs/chat-*/logs/turnNN.jsonl`.
+  Nút Dừng có hiệu lực cả khi LLM đang trả lời (không chờ hết lượt gọi). DataFrame mới tạo hoặc bị đổi trong câu đó hiện
+  thành bảng (tối đa 2 bảng, 50 dòng x 30 cột). Có nút tải notebook `.ipynb` của cả cuộc trò chuyện (mỗi câu một mục).
+- **Phân tích chung nhiều file** (ô tick, hiện khi chọn từ 2 file trong cùng thư mục; cờ `multi_file`, mặc định tắt):
+  chọn một file chính; agent được biết đường dẫn trong sandbox và hồ sơ ngắn (`multi_file_profile_chars` = 1200 ký tự)
+  của tối đa `multi_file_max` = 5 file còn lại, tự nạp và nối khi cần (prompt yêu cầu tìm cột khoá và in số dòng trước /
+  sau khi nối). Dùng được ở cả ba chế độ; báo cáo chạy MỘT lần trên file chính thay vì mỗi file một báo cáo. Đã chạy
+  thử với Qwen 3.6 (Docker) trên `sales.csv` + một bảng chỉ tiêu theo vùng tự tạo: số dòng không khớp và % đạt chỉ tiêu
+  khớp pandas ở cả ba chế độ. **Chưa được đánh giá.**
+- **Duyệt kế hoạch trước khi chạy** (ô tick ở chế độ Báo cáo; cờ `plan_review`, mặc định tắt): một lượt gọi LLM, không
+  chạy code (`open_mode.propose_plan`), đề xuất 3-5 bước bằng tiếng Việt; người dùng sửa trong ô văn bản rồi mới bấm
+  Phân tích (nút bị khoá khi kế hoạch trống). Kế hoạch được gửi cho agent như một phần yêu cầu của người dùng
+  (`prompts.PLAN_REQUEST_VI`). Agent không bị ép theo đúng từng bước. **Chưa được đánh giá.**
 - **File agent đã tạo:** mọi file trong `/output` của sandbox (biểu đồ `.html`, file agent xuất như `clean.csv`) có nút
   tải, ở cả hai chế độ.
 - **Trong lúc chạy:** tiến độ từng bước (thời gian LLM, token, token/s, thời gian chạy code).

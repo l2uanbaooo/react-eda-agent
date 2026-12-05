@@ -292,15 +292,44 @@ def timing_summary(log_path: Path, phase2: dict | None, total_s: float) -> dict:
                        "gen_tok_s": rate(p2_tok, p2.get("eval_s")) or rate(p2_tok, p2_s)}}
 
 
+def other_files(cfg, data_dir, rels: list[str] | None) -> list[tuple[str, str]]:
+    """multi_file: (path inside the sandbox, short profile) of the other selected files. [] when the flag is off."""
+    if not cfg.multi_file or not rels:
+        return []
+    from sandbox import sandbox_data_path
+    out = []
+    for rel in list(dict.fromkeys(rels))[: cfg.multi_file_max]:
+        try:
+            prof = profile_file(Path(data_dir) / rel, max_chars=cfg.multi_file_profile_chars)
+        except Exception as e:                                          # noqa: BLE001 - the agent can still try
+            prof = f"(profile failed: {type(e).__name__}: {e})"
+        out.append((sandbox_data_path(cfg, data_dir, rel), prof))
+    return out
+
+
+def propose_plan(cfg, llm, data_dir, data_rel: str, request: str | None = None,
+                 other_rels: list[str] | None = None) -> str:
+    """plan_review: one LLM call (no code) -> a numbered Vietnamese plan of 3-5 steps for the user to edit."""
+    if not cfg.plan_review:
+        raise ValueError("propose_plan needs cfg.plan_review=True (app only)")
+    profile = profile_file(Path(data_dir) / data_rel, max_chars=cfg.profile_max_chars)
+    other = P.multi_file_text(other_files(cfg, data_dir, other_rels))
+    out = llm.chat(P.plan_messages(Path(data_rel).name, profile, request, other), num_predict=800)
+    return out.text.strip()
+
+
 def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None, user_prompt: str | None = None,
-             on_event=None) -> dict:
-    """Run both phases on datasets_dir/data_rel. Returns the open_result dict (also written to disk)."""
+             on_event=None, other_rels: list[str] | None = None) -> dict:
+    """Run both phases on datasets_dir/data_rel. Returns the open_result dict (also written to disk).
+    other_rels (cfg.multi_file only): further files of datasets_dir the agent may load and join."""
     run_dir = Path(run_dir)
     name = name or slug(data_rel)
     ocfg = cfg.replace(max_steps=cfg.open_max_steps)
     user_prompt = (user_prompt or "").strip()[:MAX_USER_PROMPT] or None
     question = P.OPEN_EDA_QUESTION + (P.OPEN_USER_REQUEST_TASK.format(request=user_prompt) if user_prompt else "")
-    spec = TaskSpec(name, question, data_rel, P.OPEN_ANSWER_FORMAT, P.OPEN_EXTRA)
+    others = other_files(cfg, cfg.datasets_dir, other_rels)
+    extra = P.OPEN_EXTRA + ("\n" + P.multi_file_text(others) if others else "")
+    spec = TaskSpec(name, question, data_rel, P.OPEN_ANSWER_FORMAT, extra)
     t0 = time.perf_counter()
     res, log_path, out_dir = run_spec(ocfg, llm, spec, run_dir, on_event=on_event)
     n_fig = len(saved_figures(out_dir))
@@ -315,6 +344,7 @@ def run_open(cfg, llm, data_rel: str, run_dir: Path, name: str | None = None, us
     odir = run_dir / "open" / name
     odir.mkdir(parents=True, exist_ok=True)
     result = {"name": name, "dataset": data_rel, "run_id": run_dir.name, "model": cfg.model, "user_prompt": user_prompt,
+              **({"other_files": [p for p, _ in others]} if others else {}),
               "phase1": phase1, "phase2": None, "grounding": None, "finished_at": None,
               "log": str(log_path.relative_to(run_dir)), "outputs": str(out_dir.relative_to(run_dir))}
     if res.status == "llm_error":                              # infrastructure: nothing to write from

@@ -220,6 +220,44 @@ NEW MESSAGE FROM THE USER (answer only this one, in as few steps as possible): {
 If the message refers to something earlier ("that chart", "the cleaned data", "do the same for ..."), use the matching variable or redo that step."""
 
 
+# ----------------------------------------------------------------------------
+# multi_file (app only, not evaluated): other files of the same folder offered to the agent
+# ----------------------------------------------------------------------------
+MULTI_FILE_HEAD = ("OTHER DATA FILES in the same folder (the DATA FILE above is the main one). Load them with "
+                   "load_data(path) when the task needs them, and join or compare them with the main file: find the "
+                   "key column(s) first, and print the row counts before and after every merge.")
+
+
+def multi_file_text(files: list[tuple[str, str]], short: bool = False) -> str:
+    """files: (path inside the sandbox, short profile). short=True: paths only (chat messages after the first)."""
+    if not files:
+        return ""
+    if short:
+        return MULTI_FILE_HEAD + "\n" + "\n".join(f"- {p}" for p, _ in files)
+    return MULTI_FILE_HEAD + "\n" + "\n".join(f"- {p}\n{prof.strip()}" for p, prof in files)
+
+
+# ----------------------------------------------------------------------------
+# plan_review (app only, not evaluated): one call that proposes the analysis plan the user then edits
+# ----------------------------------------------------------------------------
+PLAN_SYSTEM = ("You plan exploratory data analyses. You write plans, never code. "
+               "Always write the plan in Vietnamese (column names stay as they are).")
+PLAN_TEMPLATE = """Propose a plan of 3 to 5 analysis steps for the data below. Write it in Vietnamese, one step per line, numbered "1.", "2.", ... Each step names what to compute or plot and with which columns. No code, no introduction, no conclusion.
+USER REQUEST: {request}
+DATA FILE: {file}
+DATA PROFILE (may be truncated):
+{profile}{other}"""
+
+
+def plan_messages(file: str, profile: str, request: str | None, other: str = "") -> list[dict]:
+    text = PLAN_TEMPLATE.format(request=(request or "").strip() or "(none: a general exploratory analysis)",
+                                file=file, profile=profile, other=("\n" + other) if other else "")
+    return [{"role": "system", "content": PLAN_SYSTEM}, {"role": "user", "content": text}]
+
+
+PLAN_REQUEST_VI = "Làm theo kế hoạch đã được người dùng duyệt dưới đây, theo đúng thứ tự:\n{plan}"
+
+
 def chat_question(turn: int, message: str, history: list[tuple[str, str, bool]], variables: list[str]) -> str:
     """history: (user message, short answer, in_memory) oldest first; in_memory=False for context that
     came from an earlier separate run (report / quick question), whose variables do not exist here."""

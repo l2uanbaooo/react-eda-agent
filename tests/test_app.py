@@ -427,3 +427,14 @@ def test_chat_mode_shows_the_chat_box_and_turns_the_flag_on_only_there():
     assert not at.exception
     assert len(at.chat_input) == 1 and [b.label for b in at.button if b.label == "Phiên mới"] == ["Phiên mới"]
     assert APP.CHAT_OVERRIDES == {"chat_mode": True} and "chat_mode" not in APP.DEMO_OVERRIDES
+
+
+def test_autofill_refills_after_the_widget_key_was_dropped():
+    state = {}
+    APP.autofill_prompt(state, ("a",), "gợi ý")
+    state.pop("user_prompt")                                     # box not drawn for one run (chat mode)
+    APP.autofill_prompt(state, ("a",), "gợi ý")
+    assert state["user_prompt"] == "gợi ý"
+    state["user_prompt"] = ""                                    # the user cleared it on purpose: keep it empty
+    APP.autofill_prompt(state, ("a",), "gợi ý")
+    assert state["user_prompt"] == ""

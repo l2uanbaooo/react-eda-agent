@@ -76,11 +76,21 @@ def test_variables_survive_between_messages_and_context_is_compact(tmp_path, fol
         assert "- df: DataFrame 4x2" in second and "load_data:" not in second and "pd:" not in second
         assert [p.name for p in t2.figures] == ["sales_by_city.json"] and [p.name for p in t2.files] == ["clean.csv"]
         assert t1.figures == [] and t1.files == []
+        assert [n for n, _, _ in t1.tables] == ["df", "df_clean"] and t2.tables == []     # new frames only
+        cols, data = t1.tables[1][2]["columns"], t1.tables[1][2]["data"]
+        assert cols == ["city", "sales"] and len(data) == 3 and data[0] == ["Hanoi", 10.0]
         # numbers check: 40.0 was printed, 99.5% was not
         assert t2.grounding["ungrounded_tokens"] == ["99.5%"]
         html, n = C.highlight_html(t2.final_text, t2.grounding["ungrounded_tokens"])
         assert n == 1 and "<mark" in html and "40.0" in html
         assert (s.run_dir / "logs" / "turn01.jsonl").is_file() and (s.run_dir / "logs" / "turn02.jsonl").is_file()
+        import notebook
+        nb = notebook.build_chat_notebook([(t.message, t.log_path) for t in s.turns], folder, "s.csv")
+        md = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "markdown"]
+        code_cells = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
+        assert md[1].startswith("## Câu 1") and any(m.startswith("## Câu 2") for m in md)
+        assert len(code_cells) == 3 and "df_clean = df.dropna()" in code_cells[1]       # setup + one per message
+        assert "df_clean.groupby" in code_cells[2] and "OUTPUT_DIR + '/clean.csv'" in code_cells[2]
     finally:
         s.close()
     assert s.id not in [x.id for x in C.open_sessions()]
@@ -125,3 +135,37 @@ def test_history_trim_keeps_newest_and_marks_seed():
 def test_parse_variables_ignores_noise():
     assert C.parse_variables("hello\n" + C.VARS_MARK + '[["df", "DataFrame 2x2"]]\n') == ["df: DataFrame 2x2"]
     assert C.parse_variables("no marker") == [] and C.parse_variables(C.VARS_MARK + "{bad") == []
+
+
+def test_stop_does_not_wait_for_a_slow_llm_call():
+    import threading
+    import time
+    started, release = threading.Event(), threading.Event()
+
+    class Slow:
+        def chat(self, messages, num_predict=None, overrides=None):
+            started.set()
+            release.wait(30)
+            return "late"
+    stop = threading.Event()
+    llm = C.StoppableLLM(Slow(), stop)
+    threading.Timer(0.3, stop.set).start()
+    t0 = time.monotonic()
+    with pytest.raises(C.StopRequested):
+        llm.chat([{"role": "user", "content": "x"}])
+    assert started.is_set() and time.monotonic() - t0 < 5
+    release.set()
+    ok = C.StoppableLLM(type("Fast", (), {"chat": lambda self, m, num_predict=None, overrides=None: "hi"})(),
+                        threading.Event())
+    assert ok.chat([]) == "hi"
+
+
+def test_changed_frames_and_table_parsing():
+    before = ["df: DataFrame 4x2, columns: ['a', 'b']", "x: int = 1"]
+    after = ["df: DataFrame 4x3, columns: ['a', 'b', 'c']", "x: int = 2", "m: DataFrame 2x2, columns: ['k', 'v']",
+             "s: Series, length 4"]
+    assert C.changed_frames(before, after) == [("df", "DataFrame 4x3, columns: ['a', 'b', 'c']"),
+                                               ("m", "DataFrame 2x2, columns: ['k', 'v']")]
+    assert C.changed_frames(after, after) == []
+    assert C.parse_table(C.TABLE_MARK + '{"columns":["a"],"index":[0],"data":[[1]]}') == {"columns": ["a"], "data": [[1]]}
+    assert C.parse_table("nothing") is None and C.parse_table(C.TABLE_MARK + "{") is None
